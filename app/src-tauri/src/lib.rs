@@ -3,10 +3,13 @@ mod service;
 mod storage;
 mod stream_proxy;
 
+use hongguo_api::danmaku::{CommentPage, Danmaku, SeriesReviewPage};
 use hongguo_api::discover::{BrowseFilters, FeedPage};
 use hongguo_api::rank::RankPage;
 use hongguo_api::search::SearchPage;
-use service::{BrowseDto, PreparedStreamDto, SeriesDetailDto};
+use service::{
+    AccountStatusDto, BrowseDto, PreparedStreamDto, QrPollDto, SeriesDetailDto, SmsLoginResultDto,
+};
 use storage::{FavoriteItem, HistoryItem};
 use tauri::Manager;
 
@@ -20,8 +23,63 @@ async fn get_recommend(
     tab: String,
     session_id: Option<String>,
     offset: Option<i64>,
+    refresh: Option<bool>,
+    filter_ids: Option<Vec<String>>,
 ) -> Result<FeedPage, String> {
-    service::fetch_recommend(&tab, session_id.as_deref().unwrap_or(""), offset.unwrap_or(0)).await
+    let fids = filter_ids.unwrap_or_default();
+    service::fetch_recommend(
+        &tab,
+        session_id.as_deref().unwrap_or(""),
+        offset.unwrap_or(0),
+        refresh.unwrap_or(false),
+        &fids,
+    )
+    .await
+}
+
+#[tauri::command]
+fn get_account_status() -> AccountStatusDto {
+    service::get_account_status()
+}
+
+#[tauri::command]
+async fn logout_account() -> AccountStatusDto {
+    service::logout_account().await
+}
+
+#[tauri::command]
+async fn qr_login_start() -> Result<String, String> {
+    service::qr_login_start().await
+}
+
+#[tauri::command]
+async fn qr_login_poll() -> Result<QrPollDto, String> {
+    service::qr_login_poll().await
+}
+
+#[tauri::command]
+async fn sms_send_code(mobile: String) -> Result<String, String> {
+    service::sms_send_code(&mobile).await
+}
+
+#[tauri::command]
+async fn sms_login(mobile: String, code: String) -> Result<SmsLoginResultDto, String> {
+    service::sms_login(&mobile, &code).await
+}
+
+#[tauri::command]
+async fn sms_mfa_poll() -> Result<SmsLoginResultDto, String> {
+    service::sms_mfa_poll().await
+}
+
+#[tauri::command]
+async fn sync_like(vid: String, series_id: String, digg: bool) {
+    service::sync_interact_like(&vid, &series_id, digg).await;
+}
+
+#[tauri::command]
+async fn sync_collect(series_id: String, collect: bool) {
+    service::sync_interact_collect(&series_id, collect).await;
 }
 
 #[tauri::command]
@@ -73,6 +131,32 @@ async fn get_series_detail(series_id: String) -> Result<SeriesDetailDto, String>
 }
 
 #[tauri::command]
+async fn get_episode_comments(
+    vid: String,
+    series_id: String,
+    cursor: Option<String>,
+) -> Result<CommentPage, String> {
+    service::fetch_episode_comments(&vid, &series_id, cursor.as_deref().unwrap_or("")).await
+}
+
+#[tauri::command]
+async fn get_series_reviews(
+    series_id: String,
+    cursor: Option<String>,
+) -> Result<SeriesReviewPage, String> {
+    service::fetch_series_reviews(&series_id, cursor.as_deref().unwrap_or("")).await
+}
+
+#[tauri::command]
+async fn get_danmaku(
+    vid: String,
+    series_id: String,
+    duration_ms: Option<u64>,
+) -> Result<Vec<Danmaku>, String> {
+    service::fetch_danmaku(&vid, &series_id, duration_ms.unwrap_or(180_000)).await
+}
+
+#[tauri::command]
 async fn prepare_stream(vid: String, definition: Option<u32>) -> Result<PreparedStreamDto, String> {
     service::prepare_stream(&vid, definition).await
 }
@@ -107,15 +191,28 @@ pub fn run() {
                 .unwrap_or_else(|_| std::env::temp_dir().join("hongguo-cross"));
             service::init(dir.clone());
             storage::init(dir);
+            service::start_warmup();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_proxy_origin,
             get_recommend,
+            get_account_status,
+            logout_account,
+            qr_login_start,
+            qr_login_poll,
+            sms_send_code,
+            sms_login,
+            sms_mfa_poll,
+            sync_like,
+            sync_collect,
             get_browse,
             get_rank,
             search_series,
             get_series_detail,
+            get_episode_comments,
+            get_series_reviews,
+            get_danmaku,
             prepare_stream,
             list_history,
             save_history,

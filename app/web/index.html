@@ -25,19 +25,145 @@
 
     <!-- 主内容区 -->
     <main class="main-view">
-      <!-- 推荐页 -->
-      <section id="page-discover" class="page active">
-        <header class="page-header">
-          <div class="chip-row" id="discover-channels">
-            <button class="chip active" data-channel="16">推荐</button>
-            <button class="chip" data-channel="39">真人剧</button>
-            <button class="chip" data-channel="36">漫剧</button>
+      <!-- 推荐页（抖音式沉浸上下刷流） -->
+      <section id="page-discover" class="page active feed-page">
+        <div id="feed-stage" class="feed-stage">
+          <div id="feed-bg" class="feed-bg"></div>
+          <img id="feed-poster" class="feed-poster" alt="" hidden />
+          <video id="feed-video" class="feed-video" playsinline webkit-playsinline preload="auto"></video>
+          <div id="feed-danmaku-layer" class="feed-danmaku-layer"></div>
+          <div id="feed-status" class="video-status" hidden>正在准备推荐视频...</div>
+          <div id="feed-play-indicator" class="feed-play-indicator" hidden>▶</div>
+
+          <!-- 顶部悬浮频道切换 / 追剧态左上角退出按钮 -->
+          <div class="feed-top-bar">
+            <div class="chip-row feed-chips" id="discover-channels">
+              <button class="chip active" data-channel="16">推荐</button>
+              <button class="chip" data-channel="39">真人剧</button>
+              <button class="chip" data-channel="36">漫剧</button>
+            </div>
+            <button id="feed-btn-exit-series" class="feed-exit-btn" hidden>
+              <span class="feed-exit-arrow">‹</span>
+              <span id="feed-exit-label">退出追剧</span>
+            </button>
           </div>
-          <button class="ghost-btn" id="btn-refresh-discover">刷新</button>
-        </header>
-        <div id="discover-grid" class="card-grid"></div>
-        <div class="load-more-wrap">
-          <button id="btn-more-discover" class="load-more-btn" hidden>加载更多</button>
+
+          <!-- 右侧竖排互动栏（收藏 / 评论 / 点赞 / 分享） -->
+          <div class="feed-rail" id="feed-rail">
+            <button class="rail-btn rail-svg" id="feed-btn-fav" title="收藏">
+              <svg class="rail-svg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2.2l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.1l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.2z"/>
+              </svg>
+              <span class="rail-count" id="feed-fav-count">收藏</span>
+            </button>
+            <button class="rail-btn rail-svg" id="feed-btn-comment" title="评论">
+              <svg class="rail-svg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M20 3H4c-1.1 0-2 .9-2 2v11.5c0 1.1.9 2 2 2h3.5v3.1c0 .44.52.68.86.4L12.6 18.5H20c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM8 11.5a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8zm4 0a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8zm4 0a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8z"/>
+              </svg>
+              <span class="rail-count" id="feed-comment-count">评论</span>
+            </button>
+            <button class="rail-btn rail-svg" id="feed-btn-like" title="点赞">
+              <svg class="rail-svg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+              </svg>
+              <span class="rail-count" id="feed-like-count">点赞</span>
+            </button>
+            <button class="rail-btn rail-svg" id="feed-btn-share" title="分享">
+              <svg class="rail-svg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M14 5v4.05C8.55 9.65 5 13.45 4 19c2.5-3.4 5.95-5 10-5v4l7-6.5L14 5z"/>
+              </svg>
+              <span class="rail-count">分享</span>
+            </button>
+          </div>
+
+          <!-- 评论区抽屉（点击评论图标按需懒加载） -->
+          <aside id="comment-drawer" class="comment-drawer" hidden>
+            <div class="comment-drawer-head">
+              <div class="chip-row compact" id="comment-tabs">
+                <button class="chip active" data-cmode="episode">本集评论</button>
+                <button class="chip" data-cmode="reviews">全剧点评</button>
+              </div>
+              <button id="btn-close-comments" class="feed-icon-btn" title="关闭">✕</button>
+            </div>
+            <div id="comment-summary" class="comment-summary" hidden></div>
+            <div id="comment-list" class="comment-list"></div>
+            <div class="comment-drawer-foot">
+              <button id="btn-more-comments" class="load-more-btn" hidden>加载更多评论</button>
+            </div>
+          </aside>
+
+          <!-- 左下角剧集信息浮层 -->
+          <div class="feed-info" id="feed-info">
+            <div class="feed-title-row">
+              <span id="feed-title" class="feed-title">加载中...</span>
+              <span id="feed-badge" class="feed-badge" hidden></span>
+            </div>
+            <div class="feed-sub-row">
+              <span id="feed-sub" class="feed-sub"></span>
+              <button id="feed-btn-episodes" class="feed-ep-pill">选集 ›</button>
+            </div>
+            <div id="feed-tags" class="feed-tags"></div>
+          </div>
+
+          <!-- 底部极简控制条（细进度条 + 弹幕 / 清晰度 / 倍速 / 静音 / 全屏） -->
+          <div class="feed-bottom-bar">
+            <div class="feed-progress-wrap" id="feed-progress-wrap">
+              <div class="feed-progress-track">
+                <div class="feed-progress-fill" id="feed-progress-fill"></div>
+              </div>
+            </div>
+            <div class="feed-controls-row">
+              <div class="feed-ctrl-left">
+                <button id="feed-btn-play" class="feed-icon-btn" title="播放/暂停">❚❚</button>
+                <span id="feed-time" class="feed-time">00:00 / 00:00</span>
+              </div>
+              <div class="feed-ctrl-right">
+                <button id="feed-btn-danmaku" class="feed-bar-btn active" title="弹幕开关">
+                  <svg class="feed-bar-svg" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+                    <text x="1" y="17" fill="currentColor" font-size="16" font-weight="700" font-family="PingFang SC, Microsoft YaHei, sans-serif">弹</text>
+                    <circle class="dm-check-bg" cx="21" cy="17.5" r="5" fill="currentColor"/>
+                    <path class="dm-check-mark" d="M18.6 17.5l1.7 1.7 3.2-3.4" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path class="dm-off-slash" d="M17.5 14l7 7" stroke="#000" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <label class="feed-text-select" title="清晰度">
+                  <span id="feed-quality-label">智能</span>
+                  <select id="feed-sel-quality">
+                    <option value="">智能</option>
+                    <option value="1080">1080P</option>
+                    <option value="720">720P</option>
+                    <option value="540">540P</option>
+                    <option value="480">480P</option>
+                  </select>
+                </label>
+                <label class="feed-text-select" title="倍速">
+                  <span id="feed-rate-label">倍速</span>
+                  <select id="feed-sel-rate">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                    <option value="2.5">2.5x</option>
+                    <option value="3">3.0x</option>
+                  </select>
+                </label>
+                <button id="feed-btn-mute" class="feed-bar-btn" title="静音">
+                  <svg id="feed-icon-vol-on" class="feed-bar-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                  </svg>
+                  <svg id="feed-icon-vol-off" class="feed-bar-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                    <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+                  </svg>
+                </button>
+                <button id="feed-btn-fullscreen" class="feed-bar-btn" title="全屏">
+                  <svg class="feed-bar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -54,9 +180,9 @@
 
       <!-- 榜单页 -->
       <section id="page-rank" class="page">
-        <header class="page-header stack">
-          <div class="chip-row" id="rank-tabs"></div>
-          <div class="chip-row sub" id="rank-subs"></div>
+        <header class="page-header stack rank-header">
+          <div class="rank-tab-row primary" id="rank-tabs"></div>
+          <div class="rank-tab-row secondary" id="rank-subs"></div>
         </header>
         <div id="rank-list" class="rank-list"></div>
         <div class="load-more-wrap">
@@ -78,8 +204,23 @@
         </div>
       </section>
 
-      <!-- 我的（历史 + 收藏） -->
+      <!-- 我的（账号登录 + 历史 + 收藏） -->
       <section id="page-library" class="page">
+        <div class="account-card" id="account-card">
+          <div class="account-left">
+            <img id="acct-avatar" class="acct-avatar" alt="" hidden />
+            <div id="acct-avatar-fallback" class="acct-avatar-fallback">红</div>
+            <div class="acct-info">
+              <div id="acct-name" class="acct-name">未登录红果账号</div>
+              <div id="acct-desc" class="acct-desc">登录后启用官方千人千面推荐算法与云端点赞/收藏同步</div>
+            </div>
+          </div>
+          <div class="account-actions">
+            <button id="btn-open-login" class="primary-btn">登录账号</button>
+            <button id="btn-logout" class="ghost-btn" hidden>退出登录</button>
+          </div>
+        </div>
+
         <header class="page-header">
           <div class="chip-row" id="library-tabs">
             <button class="chip active" data-lib="history">观看历史</button>
@@ -145,6 +286,38 @@
           </div>
           <div id="episode-grid" class="episode-grid"></div>
         </aside>
+      </div>
+    </div>
+
+    <!-- 登录弹窗（扫码登录 / 手机验证码登录） -->
+    <div id="login-modal" class="login-modal" hidden>
+      <div class="login-dialog">
+        <div class="login-head">
+          <div class="chip-row compact" id="login-mode-tabs">
+            <button class="chip active" data-lmode="qr">扫码登录（推荐）</button>
+            <button class="chip" data-lmode="sms">手机号验证码</button>
+          </div>
+          <button id="btn-close-login" class="feed-icon-btn" title="关闭">✕</button>
+        </div>
+
+        <div id="login-pane-qr" class="login-pane">
+          <div class="qr-box">
+            <img id="qr-img" class="qr-img" alt="扫码登录二维码" hidden />
+            <div id="qr-placeholder" class="qr-placeholder">正在生成二维码...</div>
+          </div>
+          <div id="qr-status-text" class="login-tip">请打开手机「红果免费短剧」App 扫一扫</div>
+          <button id="btn-refresh-qr" class="ghost-btn">刷新二维码</button>
+        </div>
+
+        <form id="login-pane-sms" class="login-pane" hidden>
+          <input id="sms-mobile" class="login-input" type="tel" maxlength="11" placeholder="请输入 11 位手机号" autocomplete="tel" />
+          <div class="sms-code-row">
+            <input id="sms-code" class="login-input" type="text" maxlength="8" placeholder="短信验证码" autocomplete="one-time-code" />
+            <button type="button" id="btn-send-sms" class="ghost-btn">获取验证码</button>
+          </div>
+          <button type="submit" id="btn-sms-submit" class="primary-btn full">登录</button>
+          <div id="sms-status-text" class="login-tip">如触发手机上行短信安全验证，请切回「扫码登录」</div>
+        </form>
       </div>
     </div>
 

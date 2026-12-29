@@ -11,7 +11,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, OnceCell};
 
 const INITIAL_HEAD_BYTES: usize = 128 * 1024;
-const MAX_SESSIONS: usize = 2;
+const MAX_SESSIONS: usize = 4;
 const MAX_COVER_CACHE: usize = 128;
 
 const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range, Content-Type\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n";

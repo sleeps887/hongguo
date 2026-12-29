@@ -2,8 +2,11 @@
 
 use crate::{decrypt, stream_proxy};
 use hongguo_api::client::ApiEnv;
+use hongguo_api::danmaku::{self, CommentPage, Danmaku, SeriesReviewPage};
 use hongguo_api::detail::{self, SeriesMeta};
 use hongguo_api::discover::{self, BrowseFilters, FeedPage, SelectorRow};
+use hongguo_api::interact;
+use hongguo_api::login::{self, LoginOutcome, MfaFlow, PassportUser, UpsmsState, qr};
 use hongguo_api::metasec::{self, SessionStore, sdi::SdiToken};
 use hongguo_api::params::{
     DetailRequestPolicy, ModelRequestPolicy, PlayerModelScene, SingleModelRequest,
@@ -17,14 +20,124 @@ use hongguo_api::stream_pick::DecoderCapability;
 use hongguo_common::AppResult;
 use hongguo_common::model::{Episode, ProxyConfig};
 use hongguo_signer::device::{DeviceProfile, align_app_version, anonymous_profile, fresh_cdid};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MEM_CACHE_TTL: Duration = Duration::from_secs(180);
+const MEM_CACHE_MAX: usize = 32;
+
+type TtlMap<V> = Mutex<HashMap<String, (Instant, V)>>;
+
+fn recommend_cache() -> &'static TtlMap<FeedPage> {
+    static C: OnceLock<TtlMap<FeedPage>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn browse_cache() -> &'static TtlMap<BrowseDto> {
+    static C: OnceLock<TtlMap<BrowseDto>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn rank_cache() -> &'static TtlMap<RankPage> {
+    static C: OnceLock<TtlMap<RankPage>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn detail_cache() -> &'static TtlMap<SeriesDetailDto> {
+    static C: OnceLock<TtlMap<SeriesDetailDto>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn comments_cache() -> &'static TtlMap<CommentPage> {
+    static C: OnceLock<TtlMap<CommentPage>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn reviews_cache() -> &'static TtlMap<SeriesReviewPage> {
+    static C: OnceLock<TtlMap<SeriesReviewPage>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn danmaku_cache() -> &'static TtlMap<Vec<Danmaku>> {
+    static C: OnceLock<TtlMap<Vec<Danmaku>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cache_get<V: Clone>(map: &TtlMap<V>, key: &str) -> Option<V> {
+    let g = map.lock().unwrap_or_else(|e| e.into_inner());
+    g.get(key)
+        .filter(|(at, _)| at.elapsed() < MEM_CACHE_TTL)
+        .map(|(_, v)| v.clone())
+}
+
+fn cache_put<V>(map: &TtlMap<V>, key: String, val: V) {
+    let mut g = map.lock().unwrap_or_else(|e| e.into_inner());
+    if g.len() >= MEM_CACHE_MAX {
+        g.clear();
+    }
+    g.insert(key, (Instant::now(), val));
+}
+
+pub fn start_warmup() {
+    tauri::async_runtime::spawn(async {
+        let _ = crate::stream_proxy::proxy_origin().await;
+        // 仅预热设备身份与连接池，绝不在后台偷跑视频流抢占当前播放带宽
+        let _ = load_or_register_env().await;
+    });
+}
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static API_ENV: OnceLock<tokio::sync::Mutex<Option<ApiEnv>>> = OnceLock::new();
+static QR_ATTEMPT: OnceLock<tokio::sync::Mutex<Option<qr::Attempt>>> = OnceLock::new();
+static MFA_FLOW: OnceLock<tokio::sync::Mutex<Option<MfaFlow>>> = OnceLock::new();
+static SMS_CSRF: OnceLock<Mutex<String>> = OnceLock::new();
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAccount {
+    pub cookies: String,
+    #[serde(default)]
+    pub x_tt_token: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mobile: String,
+    #[serde(default)]
+    pub avatar_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStatusDto {
+    pub logged_in: bool,
+    pub user_id: String,
+    pub name: String,
+    pub mobile: String,
+    pub avatar_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrPollDto {
+    pub status: String,
+    pub qrcode: Option<String>,
+    pub account: Option<AccountStatusDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmsLoginResultDto {
+    pub kind: String,
+    pub account: Option<AccountStatusDto>,
+    pub tips: Option<String>,
+    pub channel_mobile: Option<String>,
+    pub sms_content: Option<String>,
+}
 
 struct FileSessionStore {
     path: PathBuf,
@@ -74,6 +187,342 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("hongguo-cross"))
 }
 
+fn account_file_path() -> PathBuf {
+    data_dir().join("account-session.json")
+}
+
+fn load_stored_account() -> Option<StoredAccount> {
+    let raw = std::fs::read_to_string(account_file_path()).ok()?;
+    let acc: StoredAccount = serde_json::from_str(&raw).ok()?;
+    (!acc.cookies.trim().is_empty()).then_some(acc)
+}
+
+fn save_stored_account(acc: &StoredAccount) {
+    if let Ok(json) = serde_json::to_string_pretty(acc) {
+        let _ = std::fs::write(account_file_path(), json);
+    }
+}
+
+fn clear_all_caches() {
+    if let Ok(mut g) = recommend_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = browse_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = rank_cache().lock() {
+        g.clear();
+    }
+}
+
+fn status_from_stored(acc: Option<&StoredAccount>) -> AccountStatusDto {
+    match acc {
+        Some(a) if !a.cookies.trim().is_empty() => AccountStatusDto {
+            logged_in: true,
+            user_id: a.user_id.clone(),
+            name: if a.name.is_empty() {
+                "红果用户".to_string()
+            } else {
+                a.name.clone()
+            },
+            mobile: a.mobile.clone(),
+            avatar_url: a.avatar_url.clone(),
+        },
+        _ => AccountStatusDto {
+            logged_in: false,
+            user_id: String::new(),
+            name: String::new(),
+            mobile: String::new(),
+            avatar_url: String::new(),
+        },
+    }
+}
+
+async fn apply_account_to_env(cookies: String, token: String, user: PassportUser) -> AccountStatusDto {
+    let mut stored = StoredAccount {
+        cookies: cookies.clone(),
+        x_tt_token: token.clone(),
+        user_id: user.user_id,
+        name: user.name,
+        mobile: user.mobile,
+        avatar_url: user.avatar_url,
+    };
+
+    if let Ok(mut env) = load_or_register_env().await {
+        env.cookie = Some(cookies.clone());
+        env.x_tt_token = (!token.is_empty()).then_some(token.clone());
+        if (stored.name.is_empty() || stored.avatar_url.is_empty())
+            && let Ok(full) = login::user_info(&env).await
+        {
+            if !full.user_id.is_empty() {
+                stored.user_id = full.user_id;
+            }
+            if !full.name.is_empty() {
+                stored.name = full.name;
+            }
+            if !full.avatar_url.is_empty() {
+                stored.avatar_url = full.avatar_url;
+            }
+            if !full.mobile.is_empty() {
+                stored.mobile = full.mobile;
+            }
+        }
+        let slot = API_ENV.get_or_init(|| tokio::sync::Mutex::new(None));
+        *slot.lock().await = Some(env);
+    }
+
+    save_stored_account(&stored);
+    clear_all_caches();
+    status_from_stored(Some(&stored))
+}
+
+pub fn get_account_status() -> AccountStatusDto {
+    status_from_stored(load_stored_account().as_ref())
+}
+
+pub async fn logout_account() -> AccountStatusDto {
+    let _ = std::fs::remove_file(account_file_path());
+    if let Some(slot) = API_ENV.get() {
+        let mut guard = slot.lock().await;
+        if let Some(env) = guard.as_mut() {
+            env.cookie = None;
+            env.x_tt_token = None;
+        }
+    }
+    clear_all_caches();
+    status_from_stored(None)
+}
+
+pub async fn qr_login_start() -> Result<String, String> {
+    let (attempt, image) = qr::Attempt::start(&ProxyConfig::default())
+        .await
+        .map_err(|e| format!("获取二维码失败: {e}"))?;
+    let slot = QR_ATTEMPT.get_or_init(|| tokio::sync::Mutex::new(None));
+    *slot.lock().await = Some(attempt);
+    Ok(image)
+}
+
+pub async fn qr_login_poll() -> Result<QrPollDto, String> {
+    let slot = QR_ATTEMPT.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut guard = slot.lock().await;
+    let Some(attempt) = guard.as_mut() else {
+        return Ok(QrPollDto {
+            status: "expired".into(),
+            qrcode: None,
+            account: None,
+        });
+    };
+    let st = attempt
+        .poll()
+        .await
+        .map_err(|e| format!("查询扫码状态失败: {e}"))?;
+    match st {
+        qr::Status::Waiting => Ok(QrPollDto {
+            status: "waiting".into(),
+            qrcode: None,
+            account: None,
+        }),
+        qr::Status::Scanned => Ok(QrPollDto {
+            status: "scanned".into(),
+            qrcode: None,
+            account: None,
+        }),
+        qr::Status::Cancelled => {
+            *guard = None;
+            Ok(QrPollDto {
+                status: "cancelled".into(),
+                qrcode: None,
+                account: None,
+            })
+        }
+        qr::Status::Expired => {
+            *guard = None;
+            Ok(QrPollDto {
+                status: "expired".into(),
+                qrcode: None,
+                account: None,
+            })
+        }
+        qr::Status::Rotated(img) => Ok(QrPollDto {
+            status: "rotated".into(),
+            qrcode: Some(img),
+            account: None,
+        }),
+        qr::Status::Confirmed { user, cookies } => {
+            *guard = None;
+            drop(guard);
+            let acc = apply_account_to_env(cookies, String::new(), user).await;
+            Ok(QrPollDto {
+                status: "confirmed".into(),
+                qrcode: None,
+                account: Some(acc),
+            })
+        }
+    }
+}
+
+pub async fn sms_send_code(mobile: &str) -> Result<String, String> {
+    let clean: String = mobile.chars().filter(|c| c.is_ascii_digit()).collect();
+    if clean.len() != 11 {
+        return Err("请输入 11 位中国大陆手机号".into());
+    }
+    let mut env = load_or_register_env().await?;
+    env.cookie = None;
+    let out = login::send_sms_code(&env, &clean)
+        .await
+        .map_err(|e| format!("{e}"))?;
+    if !out.csrf_cookie.is_empty() {
+        let lock = SMS_CSRF.get_or_init(|| Mutex::new(String::new()));
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = out.csrf_cookie;
+    }
+    Ok(out.message)
+}
+
+pub async fn sms_login(mobile: &str, code: &str) -> Result<SmsLoginResultDto, String> {
+    let clean: String = mobile.chars().filter(|c| c.is_ascii_digit()).collect();
+    let clean_code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+    if clean.len() != 11 || clean_code.len() < 4 {
+        return Err("请输入正确的手机号与验证码".into());
+    }
+    let mut env = load_or_register_env().await?;
+    let csrf = SMS_CSRF
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    env.cookie = (!csrf.is_empty()).then(|| format!("passport_csrf_token={csrf}"));
+
+    match login::sms_login(&env, &clean, &clean_code, None)
+        .await
+        .map_err(|e| format!("{e}"))?
+    {
+        LoginOutcome::Success {
+            cookies,
+            user,
+            token,
+        } => {
+            let acc = apply_account_to_env(cookies, token, user).await;
+            Ok(SmsLoginResultDto {
+                kind: "success".into(),
+                account: Some(acc),
+                tips: None,
+                channel_mobile: None,
+                sms_content: None,
+            })
+        }
+        LoginOutcome::Mfa(ctx) => {
+            let tips = if ctx.tips.is_empty() {
+                "为保证帐号安全，请完成短信验证".into()
+            } else {
+                ctx.tips.clone()
+            };
+            let channel_mobile = ctx.channel_mobile.clone();
+            let sms_content = ctx.sms_content.clone();
+            let slot = MFA_FLOW.get_or_init(|| tokio::sync::Mutex::new(None));
+            *slot.lock().await = Some(MfaFlow {
+                ctx: *ctx,
+                mobile: clean,
+                code: clean_code,
+            });
+            Ok(SmsLoginResultDto {
+                kind: "mfa".into(),
+                account: None,
+                tips: Some(tips),
+                channel_mobile: Some(channel_mobile),
+                sms_content: Some(sms_content),
+            })
+        }
+    }
+}
+
+pub async fn sms_mfa_poll() -> Result<SmsLoginResultDto, String> {
+    let slot = MFA_FLOW.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut flow = {
+        let g = slot.lock().await;
+        match g.as_ref() {
+            Some(f) => f.clone(),
+            None => return Err("没有进行中的安全验证".into()),
+        }
+    };
+    let mut env = load_or_register_env().await?;
+    let csrf = SMS_CSRF
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    env.cookie = (!csrf.is_empty()).then(|| format!("passport_csrf_token={csrf}"));
+
+    match login::upsms_verify(&flow.ctx, &env)
+        .await
+        .map_err(|e| format!("{e}"))?
+    {
+        UpsmsState::Waiting => Ok(SmsLoginResultDto {
+            kind: "waiting".into(),
+            account: None,
+            tips: None,
+            channel_mobile: Some(flow.ctx.channel_mobile),
+            sms_content: Some(flow.ctx.sms_content),
+        }),
+        UpsmsState::Registered { mfa_token, .. } => {
+            if !mfa_token.is_empty() {
+                flow.ctx.mfa_token = mfa_token;
+            }
+            match login::mfa_relogin(&env, &flow.mobile, &flow.code, &flow.ctx)
+                .await
+                .map_err(|e| format!("{e}"))?
+            {
+                LoginOutcome::Success {
+                    cookies,
+                    user,
+                    token,
+                } => {
+                    *slot.lock().await = None;
+                    let acc = apply_account_to_env(cookies, token, user).await;
+                    Ok(SmsLoginResultDto {
+                        kind: "success".into(),
+                        account: Some(acc),
+                        tips: None,
+                        channel_mobile: None,
+                        sms_content: None,
+                    })
+                }
+                LoginOutcome::Mfa(next_ctx) => {
+                    let ch = next_ctx.channel_mobile.clone();
+                    let sc = next_ctx.sms_content.clone();
+                    *slot.lock().await = Some(MfaFlow {
+                        ctx: *next_ctx,
+                        mobile: flow.mobile,
+                        code: flow.code,
+                    });
+                    Ok(SmsLoginResultDto {
+                        kind: "waiting".into(),
+                        account: None,
+                        tips: Some("请继续等待短信验证通过".into()),
+                        channel_mobile: Some(ch),
+                        sms_content: Some(sc),
+                    })
+                }
+            }
+        }
+    }
+}
+
+pub async fn sync_interact_like(vid: &str, series_id: &str, digg: bool) {
+    if let Ok(env) = load_or_register_env().await
+        && env.cookie.is_some()
+    {
+        let _ = interact::digg_video(vid, series_id, digg, &env).await;
+    }
+}
+
+pub async fn sync_interact_collect(series_id: &str, collect: bool) {
+    if let Ok(env) = load_or_register_env().await
+        && env.cookie.is_some()
+    {
+        let _ = interact::collect_series(series_id, collect, &env).await;
+    }
+}
+
 fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -100,6 +549,12 @@ async fn load_or_register_env() -> Result<ApiEnv, String> {
         return Ok(env.clone());
     }
 
+    let saved_acc = load_stored_account();
+    let acc_cookie = saved_acc.as_ref().map(|a| a.cookies.clone());
+    let acc_token = saved_acc
+        .as_ref()
+        .and_then(|a| (!a.x_tt_token.is_empty()).then(|| a.x_tt_token.clone()));
+
     let path = data_dir().join("device-profile.json");
     if let Ok(raw) = std::fs::read_to_string(&path)
         && let Ok(mut profile) = serde_json::from_str::<DeviceProfile>(&raw)
@@ -109,8 +564,8 @@ async fn load_or_register_env() -> Result<ApiEnv, String> {
         let env = ApiEnv {
             proxy: ProxyConfig::default(),
             device: profile,
-            cookie: None,
-            x_tt_token: None,
+            cookie: acc_cookie,
+            x_tt_token: acc_token,
         };
         *guard = Some(env.clone());
         return Ok(env);
@@ -152,21 +607,21 @@ async fn load_or_register_env() -> Result<ApiEnv, String> {
     let env = ApiEnv {
         proxy: ProxyConfig::default(),
         device: profile,
-        cookie: None,
-        x_tt_token: None,
+        cookie: acc_cookie,
+        x_tt_token: acc_token,
     };
     *guard = Some(env.clone());
     Ok(env)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowseDto {
     pub panel: Option<Vec<SelectorRow>>,
     pub page: FeedPage,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesDetailDto {
     pub meta: SeriesMeta,
@@ -184,11 +639,28 @@ pub struct PreparedStreamDto {
     pub available_definitions: Vec<u32>,
 }
 
-pub async fn fetch_recommend(tab: &str, session_id: &str, offset: i64) -> Result<FeedPage, String> {
+pub async fn fetch_recommend(
+    tab: &str,
+    session_id: &str,
+    offset: i64,
+    bypass_cache: bool,
+    filter_ids: &[String],
+) -> Result<FeedPage, String> {
+    let ck = (!bypass_cache && offset == 0 && session_id.is_empty() && filter_ids.is_empty())
+        .then(|| tab.to_string());
+    if let Some(ref k) = ck
+        && let Some(hit) = cache_get(recommend_cache(), k)
+    {
+        return Ok(hit);
+    }
     let env = load_or_register_env().await?;
-    recommend::fetch_recommend_feed(tab, session_id, offset, &[], &env)
+    let page = recommend::fetch_recommend_feed(tab, session_id, offset, filter_ids, &env)
         .await
-        .map_err(|e| format!("加载推荐失败: {e}"))
+        .map_err(|e| format!("加载推荐失败: {e}"))?;
+    if let Some(k) = ck {
+        cache_put(recommend_cache(), k, page.clone());
+    }
+    Ok(page)
 }
 
 pub async fn fetch_browse(
@@ -197,23 +669,38 @@ pub async fn fetch_browse(
     offset: i64,
     session_id: &str,
 ) -> Result<BrowseDto, String> {
+    let ck = (offset == 0 && session_id.is_empty()).then(|| {
+        format!(
+            "{}|{}|{}|{}|{}",
+            need_panel as u8, filters.genre, filters.theme, filters.sort, filters.gender
+        )
+    });
+    if let Some(ref k) = ck
+        && let Some(hit) = cache_get(browse_cache(), k)
+    {
+        return Ok(hit);
+    }
     let env = load_or_register_env().await?;
-    if need_panel {
+    let dto = if need_panel {
         let env_p = env.clone();
         let (p_res, f_res) = tokio::join!(
             discover::fetch_browse_panel(&env_p),
             discover::fetch_browse(&filters, offset, session_id, &env)
         );
-        Ok(BrowseDto {
+        BrowseDto {
             panel: Some(p_res.map_err(|e| format!("加载筛选面板失败: {e}"))?),
             page: f_res.map_err(|e| format!("加载片库失败: {e}"))?,
-        })
+        }
     } else {
         let page = discover::fetch_browse(&filters, offset, session_id, &env)
             .await
             .map_err(|e| format!("加载片库失败: {e}"))?;
-        Ok(BrowseDto { panel: None, page })
+        BrowseDto { panel: None, page }
+    };
+    if let Some(k) = ck {
+        cache_put(browse_cache(), k, dto.clone());
     }
+    Ok(dto)
 }
 
 pub async fn fetch_rank(
@@ -223,6 +710,12 @@ pub async fn fetch_rank(
     session_id: &str,
     rank_version: &str,
 ) -> Result<RankPage, String> {
+    let ck = (offset == 0 && session_id.is_empty()).then(|| format!("{selected}|{sub}"));
+    if let Some(ref k) = ck
+        && let Some(hit) = cache_get(rank_cache(), k)
+    {
+        return Ok(hit);
+    }
     let env = load_or_register_env().await?;
     let req = RankReq {
         selected,
@@ -233,9 +726,13 @@ pub async fn fetch_rank(
         session_id,
         rank_version,
     };
-    rank::fetch_rank_ex(req, &env)
+    let page = rank::fetch_rank_ex(req, &env)
         .await
-        .map_err(|e| format!("加载榜单失败: {e}"))
+        .map_err(|e| format!("加载榜单失败: {e}"))?;
+    if let Some(k) = ck {
+        cache_put(rank_cache(), k, page.clone());
+    }
+    Ok(page)
 }
 
 pub async fn search_series(
@@ -250,6 +747,9 @@ pub async fn search_series(
 }
 
 pub async fn fetch_detail(series_id: &str) -> Result<SeriesDetailDto, String> {
+    if let Some(hit) = cache_get(detail_cache(), series_id) {
+        return Ok(hit);
+    }
     let env = load_or_register_env().await?;
     let detail = detail::fetch_series_detail(series_id, false, Default::default(), &env)
         .await
@@ -260,12 +760,98 @@ pub async fn fetch_detail(series_id: &str) -> Result<SeriesDetailDto, String> {
             .await
             .map_err(|e| format!("加载选集列表失败: {e}"))?,
     };
-    Ok(SeriesDetailDto {
+    let dto = SeriesDetailDto {
         meta: detail.metadata,
         episodes: ep_list.episodes,
         followed_cnt: ep_list.followed_cnt,
         content_type: ep_list.content_type,
-    })
+    };
+    cache_put(detail_cache(), series_id.to_string(), dto.clone());
+    Ok(dto)
+}
+
+pub async fn fetch_episode_comments(
+    vid: &str,
+    series_id: &str,
+    cursor: &str,
+) -> Result<CommentPage, String> {
+    if cursor.is_empty()
+        && let Some(hit) = cache_get(comments_cache(), vid)
+    {
+        return Ok(hit);
+    }
+    let env = load_or_register_env().await?;
+    let page = danmaku::fetch_comments_page(vid, series_id, cursor, &env)
+        .await
+        .map_err(|e| format!("加载评论失败: {e}"))?;
+    if cursor.is_empty() {
+        cache_put(comments_cache(), vid.to_string(), page.clone());
+    }
+    Ok(page)
+}
+
+pub async fn fetch_series_reviews(
+    series_id: &str,
+    cursor: &str,
+) -> Result<SeriesReviewPage, String> {
+    if cursor.is_empty()
+        && let Some(hit) = cache_get(reviews_cache(), series_id)
+    {
+        return Ok(hit);
+    }
+    let env = load_or_register_env().await?;
+    let page = danmaku::fetch_series_comments_page(series_id, cursor, &env)
+        .await
+        .map_err(|e| format!("加载剧评失败: {e}"))?;
+    if cursor.is_empty() {
+        cache_put(reviews_cache(), series_id.to_string(), page.clone());
+    }
+    Ok(page)
+}
+
+pub async fn fetch_danmaku(
+    vid: &str,
+    series_id: &str,
+    duration_ms: u64,
+) -> Result<Vec<Danmaku>, String> {
+    if let Some(hit) = cache_get(danmaku_cache(), vid) {
+        return Ok(hit);
+    }
+    let env = load_or_register_env().await?;
+    let mut all = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut start_ms = 0u64;
+    let mut cursor = String::new();
+    for _ in 0..2 {
+        let page = danmaku::fetch_danmaku_window_page(
+            vid,
+            series_id,
+            start_ms,
+            duration_ms,
+            &cursor,
+            &env,
+        )
+        .await
+        .map_err(|e| format!("加载弹幕失败: {e}"))?;
+        for item in page.items {
+            if seen.insert(item.comment_id.clone()) {
+                all.push(item);
+            }
+        }
+        if !page.has_more && (page.next_start_ms == 0 || page.next_start_ms <= start_ms) {
+            break;
+        }
+        if page.next_start_ms > start_ms {
+            start_ms = page.next_start_ms;
+        }
+        if page.next_cursor.is_empty() {
+            break;
+        }
+        cursor = page.next_cursor;
+    }
+    all.sort_by_key(|d| d.offset_ms);
+    cache_put(danmaku_cache(), vid.to_string(), all.clone());
+    Ok(all)
 }
 
 async fn resolve_play_info(
