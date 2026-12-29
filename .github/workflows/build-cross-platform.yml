@@ -144,6 +144,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" || \
           /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 用于本地视频流解密播放" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSLocalNetworkUsageDescription 用于本地视频流解密播放" "$PLIST"
       - name: Build Unsigned iOS IPA (TrollStore / AltStore / Sideloadly Ready)
         working-directory: app
         run: |
@@ -152,8 +154,8 @@ jobs:
           export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
           export IPHONEOS_DEPLOYMENT_TARGET="14.0"
 
-          # 1. 直接编译 iOS arm64 Rust 静态库（tauri-build 会自动内嵌 web/ 前端资源）
-          if ! cargo build --manifest-path src-tauri/Cargo.toml --release --target aarch64-apple-ios 2>&1 | tee /tmp/ios_rust.log; then
+          # 1. 直接编译 iOS arm64 Rust 静态库（启用 custom-protocol，强制从内嵌 web/ 加载而非 dev server）
+          if ! cargo build --manifest-path src-tauri/Cargo.toml --release --target aarch64-apple-ios --features tauri/custom-protocol 2>&1 | tee /tmp/ios_rust.log; then
             ERR_TAIL=$(tail -n 35 /tmp/ios_rust.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g')
             echo "::error title=iOS Rust Build Tail::${ERR_TAIL}"
             exit 1
