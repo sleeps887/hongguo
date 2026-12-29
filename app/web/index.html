@@ -28,23 +28,43 @@
       <!-- 推荐页（抖音式沉浸上下刷流） -->
       <section id="page-discover" class="page active feed-page">
         <div id="feed-stage" class="feed-stage">
-          <div id="feed-bg" class="feed-bg"></div>
-          <img id="feed-poster" class="feed-poster" alt="" hidden />
-          <video id="feed-video" class="feed-video" playsinline webkit-playsinline preload="auto"></video>
-          <div id="feed-danmaku-layer" class="feed-danmaku-layer"></div>
-          <div id="feed-status" class="video-status" hidden>正在准备推荐视频...</div>
-          <div id="feed-play-indicator" class="feed-play-indicator" hidden>▶</div>
+          <div id="feed-track" class="feed-track">
+            <div id="feed-slide-prev" class="feed-slide prev">
+              <div id="feed-prev-bg" class="feed-bg"></div>
+              <img id="feed-prev-poster" class="feed-poster" alt="" hidden />
+              <div id="feed-prev-title" class="feed-slide-caption"></div>
+            </div>
+            <div id="feed-slide-curr" class="feed-slide curr">
+              <div id="feed-bg" class="feed-bg"></div>
+              <img id="feed-poster" class="feed-poster" alt="" hidden />
+              <video id="feed-video" class="feed-video" playsinline webkit-playsinline preload="auto"></video>
+              <div id="feed-danmaku-layer" class="feed-danmaku-layer"></div>
+              <div id="feed-status" class="video-status" hidden>正在准备推荐视频...</div>
+              <div id="feed-play-indicator" class="feed-play-indicator" hidden>▶</div>
+            </div>
+            <div id="feed-slide-next" class="feed-slide next">
+              <div id="feed-next-bg" class="feed-bg"></div>
+              <img id="feed-next-poster" class="feed-poster" alt="" hidden />
+              <div id="feed-next-title" class="feed-slide-caption"></div>
+            </div>
+          </div>
 
           <!-- 顶部悬浮频道切换 / 追剧态左上角退出按钮 -->
           <div class="feed-top-bar">
             <div class="chip-row feed-chips" id="discover-channels">
-              <button class="chip active" data-channel="16">推荐</button>
-              <button class="chip" data-channel="39">真人剧</button>
               <button class="chip" data-channel="36">漫剧</button>
+              <button class="chip" data-channel="39">真人剧</button>
+              <button class="chip active" data-channel="16">推荐</button>
             </div>
             <button id="feed-btn-exit-series" class="feed-exit-btn" hidden>
               <span class="feed-exit-arrow">‹</span>
               <span id="feed-exit-label">退出追剧</span>
+            </button>
+            <button id="feed-btn-mobile-search" class="feed-search-icon" title="搜索">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="M21 21l-4.35-4.35"/>
+              </svg>
             </button>
           </div>
 
@@ -104,6 +124,15 @@
             </div>
             <div id="feed-tags" class="feed-tags"></div>
           </div>
+
+          <!-- 手机端底部通栏：观看完整短剧 · 全N集 › -->
+          <button id="feed-mobile-full-bar" class="feed-mobile-full-bar">
+            <span class="full-bar-left">
+              <span class="full-bar-play">▶</span>
+              <span id="feed-mobile-full-text">观看完整短剧</span>
+            </span>
+            <span class="full-bar-arrow">›</span>
+          </button>
 
           <!-- 底部极简控制条（细进度条 + 弹幕 / 清晰度 / 倍速 / 静音 / 全屏） -->
           <div class="feed-bottom-bar">
@@ -205,7 +234,7 @@
       </section>
 
       <!-- 我的（账号登录 + 历史 + 收藏） -->
-      <section id="page-library" class="page">
+      <section id="page-library" class="page library-page">
         <div class="account-card" id="account-card">
           <div class="account-left">
             <img id="acct-avatar" class="acct-avatar" alt="" hidden />
@@ -221,71 +250,131 @@
           </div>
         </div>
 
-        <header class="page-header">
-          <div class="chip-row" id="library-tabs">
-            <button class="chip active" data-lib="history">观看历史</button>
-            <button class="chip" data-lib="favorites">我的收藏</button>
-          </div>
-        </header>
-        <div id="library-grid" class="card-grid"></div>
+        <div class="library-sheet">
+          <header class="page-header library-sheet-head">
+            <div class="chip-row" id="library-tabs">
+              <button class="chip active" data-lib="history">观看历史</button>
+              <button class="chip" data-lib="favorites">我的收藏</button>
+            </div>
+          </header>
+          <div id="library-grid" class="card-grid library-grid"></div>
+        </div>
       </section>
     </main>
 
-    <!-- 播放与详情全屏抽屉 -->
+    <!-- 播放与详情全屏抽屉（影院播放器 + 剧集档案 + 热评卡片 + 相关作品海报墙） -->
     <div id="player-overlay" class="player-overlay" hidden>
       <div class="player-top">
-        <button id="btn-close-player" class="ghost-btn">返回</button>
+        <button id="btn-close-player" class="ghost-btn">‹ 返回</button>
         <div class="player-title-wrap">
           <div id="player-title" class="player-title">加载中...</div>
           <div id="player-sub" class="player-sub"></div>
         </div>
-        <button id="btn-fav" class="ghost-btn">收藏</button>
+        <button id="btn-fav" class="ghost-btn">☆ 收藏</button>
       </div>
 
-      <div class="player-body">
-        <div class="video-stage">
-          <video id="video-el" controls playsinline webkit-playsinline preload="auto"></video>
-          <div id="video-status" class="video-status" hidden>正在解密并缓冲视频流...</div>
-          <div class="player-controls-bar">
-            <button id="btn-prev-ep" class="ctrl-btn">上一集</button>
-            <button id="btn-next-ep" class="ctrl-btn">下一集</button>
-            <label class="ctrl-select">
-              <span>倍速</span>
-              <select id="sel-rate">
-                <option value="0.75">0.75x</option>
-                <option value="1" selected>1.0x</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2.0x</option>
-                <option value="2.5">2.5x</option>
-                <option value="3">3.0x</option>
-              </select>
-            </label>
-            <label class="ctrl-select">
-              <span>清晰度</span>
-              <select id="sel-quality">
-                <option value="">自动(最高)</option>
-                <option value="1080">1080p</option>
-                <option value="720">720p</option>
-                <option value="540">540p</option>
-                <option value="480">480p</option>
-              </select>
-            </label>
-            <label class="ctrl-toggle">
-              <input id="chk-autonext" type="checkbox" checked />
-              <span>连播</span>
-            </label>
+      <div id="player-scroll" class="player-scroll">
+        <div class="player-body">
+          <div id="video-stage" class="video-stage">
+            <div id="player-bg" class="feed-bg"></div>
+            <video id="video-el" playsinline webkit-playsinline preload="auto"></video>
+            <div id="video-status" class="video-status" hidden>正在解密并缓冲视频流...</div>
+            <div id="player-play-indicator" class="feed-play-indicator" hidden>▶</div>
+            <div class="feed-bottom-bar player-bar">
+              <div class="feed-progress-wrap" id="player-progress-wrap">
+                <div class="feed-progress-track">
+                  <div class="feed-progress-fill" id="player-progress-fill"></div>
+                </div>
+              </div>
+              <div class="feed-controls-row">
+                <div class="feed-ctrl-left">
+                  <button id="btn-player-play" class="feed-icon-btn" title="播放/暂停">❚❚</button>
+                  <button id="btn-prev-ep" class="player-step-btn" title="上一集">上一集</button>
+                  <button id="btn-next-ep" class="player-step-btn" title="下一集">下一集</button>
+                  <span id="player-time" class="feed-time">00:00 / 00:00</span>
+                </div>
+                <div class="feed-ctrl-right">
+                  <label class="feed-switch">
+                    <input id="chk-autonext" type="checkbox" checked />
+                    <span>连播</span>
+                  </label>
+                  <label class="feed-text-select" title="清晰度">
+                    <span id="player-quality-label">智能</span>
+                    <select id="sel-quality">
+                      <option value="">智能</option>
+                      <option value="1080">1080P</option>
+                      <option value="720">720P</option>
+                      <option value="540">540P</option>
+                      <option value="480">480P</option>
+                    </select>
+                  </label>
+                  <label class="feed-text-select" title="倍速">
+                    <span id="player-rate-label">倍速</span>
+                    <select id="sel-rate">
+                      <option value="0.75">0.75x</option>
+                      <option value="1" selected>1.0x</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2">2.0x</option>
+                      <option value="2.5">2.5x</option>
+                      <option value="3">3.0x</option>
+                    </select>
+                  </label>
+                  <button id="btn-player-mute" class="feed-bar-btn" title="静音">
+                    <svg id="player-vol-on" class="feed-bar-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                    </svg>
+                    <svg id="player-vol-off" class="feed-bar-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                      <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+                    </svg>
+                  </button>
+                  <button id="btn-player-fullscreen" class="feed-bar-btn" title="全屏">
+                    <svg class="feed-bar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <aside class="episode-panel">
+            <div class="ep-panel-head">
+              <span id="ep-count-label">选集</span>
+              <div id="ep-chunks" class="chip-row compact"></div>
+            </div>
+            <div id="episode-grid" class="episode-grid"></div>
+          </aside>
         </div>
 
-        <aside class="episode-panel">
-          <div id="series-intro" class="series-intro"></div>
-          <div class="ep-panel-head">
-            <span id="ep-count-label">选集</span>
-            <div id="ep-chunks" class="chip-row compact"></div>
-          </div>
-          <div id="episode-grid" class="episode-grid"></div>
-        </aside>
+        <!-- 下方详情扩展区：剧集档案 + 热评卡片墙 + 相关作品海报墙 -->
+        <div class="player-extra">
+          <section class="detail-hero">
+            <img id="detail-hero-cover" class="detail-hero-cover" alt="" />
+            <div class="detail-hero-info">
+              <div class="detail-hero-title-row">
+                <h2 id="detail-hero-title" class="detail-hero-title">加载中...</h2>
+                <span id="detail-hero-stats" class="detail-hero-stats"></span>
+              </div>
+              <div id="detail-hero-badges" class="rank-badges"></div>
+              <p id="series-intro" class="detail-hero-intro"></p>
+            </div>
+          </section>
+
+          <section id="player-reviews-section" class="player-section" hidden>
+            <div class="section-head">
+              <h3 id="player-reviews-title" class="section-title">热评</h3>
+            </div>
+            <div id="player-reviews-grid" class="reviews-grid"></div>
+          </section>
+
+          <section id="player-related-section" class="player-section" hidden>
+            <div class="section-head">
+              <h3 id="player-related-title" class="section-title">相关作品</h3>
+            </div>
+            <div id="player-related-grid" class="related-grid"></div>
+          </section>
+        </div>
       </div>
     </div>
 

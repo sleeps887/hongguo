@@ -3,7 +3,7 @@
 use crate::{decrypt, stream_proxy};
 use hongguo_api::client::ApiEnv;
 use hongguo_api::danmaku::{self, CommentPage, Danmaku, SeriesReviewPage};
-use hongguo_api::detail::{self, SeriesMeta};
+use hongguo_api::detail::{self, RelatedSeries, SeriesMeta};
 use hongguo_api::discover::{self, BrowseFilters, FeedPage, SelectorRow};
 use hongguo_api::interact;
 use hongguo_api::login::{self, LoginOutcome, MfaFlow, PassportUser, UpsmsState, qr};
@@ -48,6 +48,11 @@ fn rank_cache() -> &'static TtlMap<RankPage> {
 
 fn detail_cache() -> &'static TtlMap<SeriesDetailDto> {
     static C: OnceLock<TtlMap<SeriesDetailDto>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn related_cache() -> &'static TtlMap<RelatedSeries> {
+    static C: OnceLock<TtlMap<RelatedSeries>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -768,6 +773,18 @@ pub async fn fetch_detail(series_id: &str) -> Result<SeriesDetailDto, String> {
     };
     cache_put(detail_cache(), series_id.to_string(), dto.clone());
     Ok(dto)
+}
+
+pub async fn fetch_related_series(series_id: &str) -> Result<RelatedSeries, String> {
+    if let Some(hit) = cache_get(related_cache(), series_id) {
+        return Ok(hit);
+    }
+    let env = load_or_register_env().await?;
+    let rel = detail::fetch_related_series(series_id, &env)
+        .await
+        .map_err(|e| format!("加载相关系列失败: {e}"))?;
+    cache_put(related_cache(), series_id.to_string(), rel.clone());
+    Ok(rel)
 }
 
 pub async fn fetch_episode_comments(
