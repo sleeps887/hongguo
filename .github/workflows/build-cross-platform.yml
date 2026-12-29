@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: "20"
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
       - name: Install Tauri CLI
         working-directory: app
         run: npm install
@@ -42,15 +45,30 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: Install Android NDK & Build Tools
+      - name: Configure Preinstalled Android SDK & NDK
         run: |
-          sdkmanager --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> $GITHUB_ENV
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="/usr/local/lib/android/sdk"
+          fi
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR=$(ls -d "$SDK_DIR"/ndk/* 2>/dev/null | sort -V | tail -n 1)
+          fi
+          echo "SDK_DIR=$SDK_DIR"
+          echo "NDK_DIR=$NDK_DIR"
+          test -d "$SDK_DIR"
+          test -d "$NDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
       - name: Install Tauri CLI
         working-directory: app
         run: npm install
@@ -84,6 +102,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
       - name: Install Tauri CLI
         working-directory: app
         run: npm install
@@ -91,26 +112,35 @@ jobs:
         working-directory: app
         run: |
           npx tauri ios init --ci
-          PLIST="src-tauri/gen/apple/hongguo-cross_iOS/Info.plist"
+          PLIST=$(find src-tauri/gen/apple -maxdepth 3 -name "Info.plist" | grep -i "_iOS" | head -n 1)
+          echo "Found Info.plist: $PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" || \
           /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
       - name: Build Unsigned iOS IPA (TrollStore / AltStore / Sideloadly Ready)
         working-directory: app
         run: |
-          npx tauri ios build --ci || true
+          set -e
+          export PATH="$PWD/node_modules/.bin:$HOME/.cargo/bin:$PATH"
           XCPROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
-          SCHEME=$(basename "$XCPROJ" .xcodeproj)_iOS
+          echo "Project: $XCPROJ"
+          xcodebuild -list -project "$XCPROJ"
+          SCHEME=$(xcodebuild -list -project "$XCPROJ" | awk '/Schemes:/{flag=1;next} flag && NF{print $1; exit}')
+          echo "Scheme: $SCHEME"
           xcodebuild -project "$XCPROJ" \
             -scheme "$SCHEME" \
-            -configuration Release \
+            -configuration release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath src-tauri/gen/apple/build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
             build
-          APP_PATH=$(find src-tauri/gen/apple/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP_PATH=$(find src-tauri/gen/apple/build/Build/Products -maxdepth 3 -name "*.app" | head -n 1)
+          echo "Built app: $APP_PATH"
+          test -d "$APP_PATH"
           mkdir -p dist-ios/Payload
           cp -R "$APP_PATH" dist-ios/Payload/
           (cd dist-ios && zip -r -9 Hongguo-1.2.0-iOS-unsigned.ipa Payload)
