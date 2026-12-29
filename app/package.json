@@ -1,0 +1,19 @@
+{
+  "name": "hongguo-cross",
+  "version": "1.2.0",
+  "private": true,
+  "description": "红果短剧跨平台原生客户端 (Windows .exe / Android .apk / iOS .ipa)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build:win": "tauri build --bundles nsis",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk",
+    "ios:init": "tauri ios init",
+    "ios:dev": "tauri ios dev",
+    "ios:build": "tauri ios build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

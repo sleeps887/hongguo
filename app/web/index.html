@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>红果短剧</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 侧边栏（桌面端） / 底部导航栏（手机端） -->
+    <nav class="nav-bar" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">红果短剧</span>
+      </div>
+      <div class="nav-items">
+        <button class="nav-btn active" data-tab="discover">推荐</button>
+        <button class="nav-btn" data-tab="rank">榜单</button>
+        <button class="nav-btn" data-tab="search">搜索</button>
+        <button class="nav-btn" data-tab="library">我的</button>
+      </div>
+    </nav>
+
+    <!-- 主内容区 -->
+    <main class="main-view">
+      <!-- 推荐页 -->
+      <section id="page-discover" class="page active">
+        <header class="page-header">
+          <div class="chip-row" id="discover-channels">
+            <button class="chip active" data-channel="16">推荐</button>
+            <button class="chip" data-channel="39">真人剧</button>
+            <button class="chip" data-channel="36">漫剧</button>
+          </div>
+          <button class="ghost-btn" id="btn-refresh-discover">刷新</button>
+        </header>
+        <div id="discover-grid" class="card-grid"></div>
+        <div class="load-more-wrap">
+          <button id="btn-more-discover" class="load-more-btn" hidden>加载更多</button>
+        </div>
+      </section>
+
+      <!-- 榜单页 -->
+      <section id="page-rank" class="page">
+        <header class="page-header stack">
+          <div class="chip-row" id="rank-tabs"></div>
+          <div class="chip-row sub" id="rank-subs"></div>
+        </header>
+        <div id="rank-list" class="rank-list"></div>
+        <div class="load-more-wrap">
+          <button id="btn-more-rank" class="load-more-btn" hidden>加载更多</button>
+        </div>
+      </section>
+
+      <!-- 搜索页 -->
+      <section id="page-search" class="page">
+        <header class="page-header">
+          <form id="search-form" class="search-box">
+            <input id="search-input" type="search" placeholder="搜索短剧名称 / 关键词..." autocomplete="off" />
+            <button type="submit" class="primary-btn">搜索</button>
+          </form>
+        </header>
+        <div id="search-grid" class="card-grid"></div>
+        <div class="load-more-wrap">
+          <button id="btn-more-search" class="load-more-btn" hidden>加载更多</button>
+        </div>
+      </section>
+
+      <!-- 我的（历史 + 收藏） -->
+      <section id="page-library" class="page">
+        <header class="page-header">
+          <div class="chip-row" id="library-tabs">
+            <button class="chip active" data-lib="history">观看历史</button>
+            <button class="chip" data-lib="favorites">我的收藏</button>
+          </div>
+        </header>
+        <div id="library-grid" class="card-grid"></div>
+      </section>
+    </main>
+
+    <!-- 播放与详情全屏抽屉 -->
+    <div id="player-overlay" class="player-overlay" hidden>
+      <div class="player-top">
+        <button id="btn-close-player" class="ghost-btn">返回</button>
+        <div class="player-title-wrap">
+          <div id="player-title" class="player-title">加载中...</div>
+          <div id="player-sub" class="player-sub"></div>
+        </div>
+        <button id="btn-fav" class="ghost-btn">收藏</button>
+      </div>
+
+      <div class="player-body">
+        <div class="video-stage">
+          <video id="video-el" controls playsinline webkit-playsinline preload="auto"></video>
+          <div id="video-status" class="video-status" hidden>正在解密并缓冲视频流...</div>
+          <div class="player-controls-bar">
+            <button id="btn-prev-ep" class="ctrl-btn">上一集</button>
+            <button id="btn-next-ep" class="ctrl-btn">下一集</button>
+            <label class="ctrl-select">
+              <span>倍速</span>
+              <select id="sel-rate">
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+                <option value="2.5">2.5x</option>
+                <option value="3">3.0x</option>
+              </select>
+            </label>
+            <label class="ctrl-select">
+              <span>清晰度</span>
+              <select id="sel-quality">
+                <option value="">自动(最高)</option>
+                <option value="1080">1080p</option>
+                <option value="720">720p</option>
+                <option value="540">540p</option>
+                <option value="480">480p</option>
+              </select>
+            </label>
+            <label class="ctrl-toggle">
+              <input id="chk-autonext" type="checkbox" checked />
+              <span>连播</span>
+            </label>
+          </div>
+        </div>
+
+        <aside class="episode-panel">
+          <div id="series-intro" class="series-intro"></div>
+          <div class="ep-panel-head">
+            <span id="ep-count-label">选集</span>
+            <div id="ep-chunks" class="chip-row compact"></div>
+          </div>
+          <div id="episode-grid" class="episode-grid"></div>
+        </aside>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

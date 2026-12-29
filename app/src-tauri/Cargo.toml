@@ -1,0 +1,37 @@
+[package]
+name = "hongguo-cross"
+version = "1.2.0"
+description = "红果短剧跨平台客户端（纯 Rust 签名 + 离线解密，支持 Windows / Android / iOS）"
+authors = ["hongguo"]
+edition = "2024"
+rust-version = "1.88"
+
+[lib]
+name = "hongguo_cross_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli"] }
+aes = "0.9"
+ctr = "0.10"
+base64 = "0.23"
+hex = "0.4"
+
+# 直接复用仓库内纯 Rust 字节系签名引擎与官方接口库（零 JVM / 零 Python）
+hongguo-api = { path = "../../macos/crates/hongguo-api" }
+hongguo-common = { path = "../../macos/crates/hongguo-common" }
+hongguo-signer = { path = "../../macos/crates/hongguo-signer" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
