@@ -202,8 +202,21 @@ jobs:
           APP_PATH=$(find src-tauri/gen/apple/build/Build/Products -maxdepth 3 -name "*.app" | head -n 1)
           echo "Built app: $APP_PATH"
           test -d "$APP_PATH"
+          rm -rf dist-ios
           mkdir -p dist-ios/Payload
-          cp -R "$APP_PATH" dist-ios/Payload/
+          # 使用纯 ASCII 包名与二进制名（避免 Windows Sideloadly 解压中文路径乱码报 code -77），桌面仍显示中文「红果短剧」
+          TARGET_APP="dist-ios/Payload/Hongguo.app"
+          cp -R "$APP_PATH" "$TARGET_APP"
+          APP_PLIST="$TARGET_APP/Info.plist"
+          OLD_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PLIST")
+          echo "Original executable: $OLD_EXEC"
+          if [ -n "$OLD_EXEC" ] && [ "$OLD_EXEC" != "Hongguo" ] && [ -f "$TARGET_APP/$OLD_EXEC" ]; then
+            mv "$TARGET_APP/$OLD_EXEC" "$TARGET_APP/Hongguo"
+          fi
+          chmod +x "$TARGET_APP/Hongguo"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Hongguo" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Hongguo" "$APP_PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleName string Hongguo" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 红果短剧" "$APP_PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 红果短剧" "$APP_PLIST"
           (cd dist-ios && zip -r -9 Hongguo-1.2.0-iOS-unsigned.ipa Payload)
       - uses: actions/upload-artifact@v4
         with:
