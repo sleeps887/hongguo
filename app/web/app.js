@@ -761,11 +761,80 @@
     feedBtnPlay.textContent = "▶";
     if (feedVideo.src && feedPoster.hidden) feedPlayIndicator.hidden = false;
   });
+  function bindSeekBar(wrapEl, video, fillEl, timeEl, toastEl) {
+    if (!wrapEl || !video) return;
+    let activePointerId = null;
+    let previewRatio = 0;
+
+    const calcRatio = (clientX) => {
+      const rect = wrapEl.getBoundingClientRect();
+      if (rect.width <= 0) return 0;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    };
+
+    const updatePreview = (ratio) => {
+      previewRatio = ratio;
+      fillEl.style.width = `${(ratio * 100).toFixed(2)}%`;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      const target = dur * ratio;
+      if (timeEl) timeEl.textContent = `${fmtSec(target)} / ${fmtSec(dur)}`;
+      if (toastEl && dur > 0) {
+        toastEl.textContent = `${fmtSec(target)} / ${fmtSec(dur)}`;
+        toastEl.hidden = false;
+      }
+    };
+
+    wrapEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      e.stopPropagation();
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      wrapEl.dataset.dragging = "1";
+      wrapEl.classList.add("dragging");
+      try { wrapEl.setPointerCapture(e.pointerId); } catch {}
+      updatePreview(calcRatio(e.clientX));
+    });
+
+    wrapEl.addEventListener("pointermove", (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      updatePreview(calcRatio(e.clientX));
+    });
+
+    const finishSeek = (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      e.stopPropagation();
+      activePointerId = null;
+      delete wrapEl.dataset.dragging;
+      wrapEl.classList.remove("dragging");
+      if (toastEl) toastEl.hidden = true;
+      try { wrapEl.releasePointerCapture(e.pointerId); } catch {}
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (dur > 0) {
+        video.currentTime = dur * previewRatio;
+      }
+    };
+
+    wrapEl.addEventListener("pointerup", finishSeek);
+    wrapEl.addEventListener("pointercancel", finishSeek);
+  }
+
+  const feedProgressWrap = $("feed-progress-wrap");
+  const feedSeekToast = $("feed-seek-toast");
+
+  feedVideo.addEventListener("loadedmetadata", () => {
+    const isLandscape = feedVideo.videoWidth > 0 && feedVideo.videoHeight > 0 && feedVideo.videoWidth > feedVideo.videoHeight;
+    feedVideo.classList.toggle("landscape", isLandscape);
+  });
+
   feedVideo.addEventListener("timeupdate", () => {
     const cur = feedVideo.currentTime || 0;
     const dur = feedVideo.duration || 0;
-    feedTime.textContent = `${fmtSec(cur)} / ${fmtSec(dur)}`;
-    feedProgressFill.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : "0%";
+    if (feedProgressWrap.dataset.dragging !== "1") {
+      feedTime.textContent = `${fmtSec(cur)} / ${fmtSec(dur)}`;
+      feedProgressFill.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : "0%";
+    }
     emitDanmakuAt(Math.floor(cur * 1000));
   });
   feedVideo.addEventListener("seeked", () => {
@@ -780,13 +849,7 @@
     }
   });
 
-  $("feed-progress-wrap").addEventListener("click", (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    if (feedVideo.duration > 0) {
-      feedVideo.currentTime = feedVideo.duration * ratio;
-    }
-  });
+  bindSeekBar(feedProgressWrap, feedVideo, feedProgressFill, feedTime, feedSeekToast);
 
   feedBtnDanmaku.addEventListener("click", () => {
     state.discover.danmakuEnabled = !state.discover.danmakuEnabled;
@@ -1015,7 +1078,7 @@
       if (ev.target === feedTrack) finish();
     };
     feedTrack.addEventListener("transitionend", onEnd);
-    feedAnimTimer = setTimeout(finish, 310);
+    feedAnimTimer = setTimeout(finish, 240);
   }
 
   // 鼠标滚轮切剧（带丝滑上下过渡）
@@ -1042,6 +1105,7 @@
     if (!target || !target.closest) return false;
     return Boolean(
       target.closest("#comment-drawer") ||
+      target.closest(".feed-progress-wrap") ||
       target.closest(".feed-bottom-bar") ||
       target.closest(".feed-top-bar") ||
       target.closest(".feed-rail") ||
@@ -1297,14 +1361,14 @@
         })
         .catch(() => {});
 
-      // 延后 2 秒再预热同剧下一集，避免与当前集抢带宽
+      // Lazy-Drain 预热同剧下一集：仅缓存 128KB 头包（零带宽抢占，切集 0ms 秒播）
       setTimeout(() => {
         if (token !== state.discover.playToken) return;
         const ahead = eps[epIdx + 1];
         if (ahead && ahead.vid) {
-          invoke("prepare_stream", { vid: ahead.vid, definition: def }).catch(() => {});
+          invoke("prepare_stream", { vid: ahead.vid, definition: def, lazy: true }).catch(() => {});
         }
-      }, 2000);
+      }, 450);
     } catch (err) {
       if (token !== state.discover.playToken) return;
       feedStatus.textContent = `第 ${epNum} 集播放失败: ` + err;
@@ -1437,13 +1501,19 @@
           })
           .catch(() => {});
 
-      // 延后 1.5 秒再轻量预热下一条封面并更新邻屏（不抢当前视频带宽）
+      // 异步预热下一条封面 + Lazy-Drain 128KB 首包（不抢当前播放带宽，下滑即秒播）
       prepareNeighborSlides();
-      setTimeout(() => {
+      setTimeout(async () => {
         if (token !== state.discover.playToken) return;
         const nextIt = state.discover.items[idx + 1];
-        if (nextIt && nextIt.cover) resolveCoverUrl(nextIt.cover).then(() => prepareNeighborSlides());
-      }, 600);
+        if (!nextIt) return;
+        if (nextIt.cover) resolveCoverUrl(nextIt.cover).then(() => prepareNeighborSlides());
+        try {
+          const nextVid = nextIt.vid || await resolveItemVid(nextIt);
+          if (token !== state.discover.playToken || !nextVid) return;
+          invoke("prepare_stream", { vid: nextVid, definition: def, lazy: true }).catch(() => {});
+        } catch {}
+      }, 450);
       } catch (err) {
         if (token !== state.discover.playToken) return;
         feedStatus.textContent = "播放失败: " + err;
@@ -2041,11 +2111,9 @@
     if (videoEl.src) playerPlayIndicator.hidden = false;
   });
 
-  $("player-progress-wrap").addEventListener("click", (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    if (videoEl.duration > 0) videoEl.currentTime = videoEl.duration * ratio;
-  });
+  const playerProgressWrap = $("player-progress-wrap");
+  const playerSeekToast = $("player-seek-toast");
+  bindSeekBar(playerProgressWrap, videoEl, playerProgressFill, playerTime, playerSeekToast);
 
   $("btn-player-mute").addEventListener("click", () => {
     videoEl.muted = !videoEl.muted;
@@ -2113,8 +2181,10 @@
   videoEl.addEventListener("timeupdate", () => {
     const cur = videoEl.currentTime || 0;
     const dur = videoEl.duration || 0;
-    playerTime.textContent = `${fmtSec(cur)} / ${fmtSec(dur)}`;
-    playerProgressFill.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : "0%";
+    if (playerProgressWrap.dataset.dragging !== "1") {
+      playerTime.textContent = `${fmtSec(cur)} / ${fmtSec(dur)}`;
+      playerProgressFill.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : "0%";
+    }
 
     const now = Date.now();
     if (now - lastSaveAt < 5000 || !state.player.seriesId) return;
@@ -2455,10 +2525,10 @@
       await videoEl.play().catch(() => {});
       statusEl.hidden = true;
 
-      // 后台预热下一集
+      // 后台 Lazy-Drain 预热下一集（仅 128KB 头包，不抢当前播放带宽）
       const nextEp = state.player.episodes[idx + 1];
       if (nextEp && nextEp.vid) {
-        invoke("prepare_stream", { vid: nextEp.vid, definition: def }).catch(() => {});
+        invoke("prepare_stream", { vid: nextEp.vid, definition: def, lazy: true }).catch(() => {});
       }
     } catch (err) {
       if (token !== state.player.playToken) return;

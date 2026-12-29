@@ -135,8 +135,27 @@ jobs:
       - name: Install Tauri CLI
         working-directory: app
         run: npm install
+      - name: Preinstall Prebuilt xcodegen & Skip Homebrew Source Builds
+        run: |
+          # 官方 Universal 预编译二进制（5 秒完成，替代 Homebrew 在 Intel runner 上 8 分钟从源码编译）
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.artifactbundle.zip" -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen_bundle
+          XCG_BIN=$(find /tmp/xcodegen_bundle -type f -name "xcodegen" -perm +111 | head -n 1)
+          test -n "$XCG_BIN"
+          sudo cp "$XCG_BIN" /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen --version
+          # 仅做无签名 CI 打包，不需要真机 USB 调试库；放占位命令跳过 libimobiledevice + openssl@4 8 分钟源码编译
+          for stub in idevice_id ideviceinfo ideviceinstaller; do
+            if ! command -v "$stub" >/dev/null 2>&1; then
+              printf '#!/bin/sh\nexit 0\n' | sudo tee "/usr/local/bin/$stub" >/dev/null
+              sudo chmod +x "/usr/local/bin/$stub"
+            fi
+          done
       - name: Init iOS Project & Allow Local Networking (127.0.0.1 Stream Proxy)
         working-directory: app
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           npx tauri ios init --ci
           PLIST=$(find src-tauri/gen/apple -maxdepth 3 -name "Info.plist" | grep -i "_iOS" | head -n 1)

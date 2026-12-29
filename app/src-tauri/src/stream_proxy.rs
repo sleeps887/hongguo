@@ -21,7 +21,17 @@ struct ProgressiveBuf {
     done: std::sync::atomic::AtomicBool,
     failed: std::sync::atomic::AtomicBool,
     cancelled: std::sync::atomic::AtomicBool,
+    started: std::sync::atomic::AtomicBool,
+    start_notify: Notify,
     notify: Notify,
+}
+
+impl ProgressiveBuf {
+    fn ensure_started(&self) {
+        if !self.started.swap(true, Ordering::AcqRel) {
+            self.start_notify.notify_waiters();
+        }
+    }
 }
 
 struct StreamSession {
@@ -35,6 +45,7 @@ struct StreamSession {
 impl Drop for StreamSession {
     fn drop(&mut self) {
         self.buf.cancelled.store(true, Ordering::Release);
+        self.buf.start_notify.notify_waiters();
         self.buf.notify.notify_waiters();
     }
 }
@@ -137,6 +148,7 @@ pub async fn register_stream(
     client: reqwest::Client,
     cdn_url: String,
     key: Option<[u8; 16]>,
+    lazy: bool,
 ) -> Result<String, String> {
     if let Some((url, _, _)) = lookup_registered(&cache_key).await {
         return Ok(url);
@@ -208,38 +220,94 @@ pub async fn register_stream(
         done: std::sync::atomic::AtomicBool::new(already_done),
         failed: std::sync::atomic::AtomicBool::new(false),
         cancelled: std::sync::atomic::AtomicBool::new(false),
+        started: std::sync::atomic::AtomicBool::new(!lazy),
+        start_notify: Notify::new(),
         notify: Notify::new(),
     });
 
     if !already_done {
         let bg_buf = buf.clone();
         let bg_index = index.clone();
+        let bg_client = client.clone();
+        let bg_url = cdn_url.clone();
         tokio::spawn(async move {
             let mut cursor = initial_len;
-            while cursor < total_len {
+            if lazy {
+                // 懒下载模式：预热完 128KB 头部后暂停，绝不偷跑整集抢当前播放带宽；
+                // 等播放器真正发起 GET 请求时由 ensure_started() 0ms 唤醒继续拉剩余字节。
+                drop(resp);
+                while !bg_buf.started.load(Ordering::Acquire) {
+                    if bg_buf.cancelled.load(Ordering::Acquire) {
+                        return;
+                    }
+                    bg_buf.start_notify.notified().await;
+                }
                 if bg_buf.cancelled.load(Ordering::Acquire) {
                     return;
                 }
-                match resp.chunk().await {
-                    Ok(Some(chunk)) if !chunk.is_empty() => {
-                        if bg_buf.cancelled.load(Ordering::Acquire) {
-                            return;
-                        }
-                        let remain = (total_len - cursor) as usize;
-                        let take = chunk.len().min(remain);
-                        let mut decrypted = chunk[..take].to_vec();
-                        if let Some(ref idx) = bg_index {
-                            idx.decrypt_range(cursor, &mut decrypted);
-                        }
-                        {
-                            let mut guard = bg_buf.data.write().unwrap_or_else(|e| e.into_inner());
-                            guard.extend_from_slice(&decrypted);
-                        }
-                        cursor += take as u64;
-                        bg_buf.notify.notify_waiters();
+                let Ok(mut r2) = bg_client
+                    .get(&bg_url)
+                    .header(reqwest::header::RANGE, format!("bytes={cursor}-"))
+                    .timeout(Duration::from_secs(90))
+                    .send()
+                    .await
+                else {
+                    bg_buf.failed.store(true, Ordering::Release);
+                    bg_buf.notify.notify_waiters();
+                    return;
+                };
+                while cursor < total_len {
+                    if bg_buf.cancelled.load(Ordering::Acquire) {
+                        return;
                     }
-                    Ok(Some(_)) => continue,
-                    _ => break,
+                    match r2.chunk().await {
+                        Ok(Some(chunk)) if !chunk.is_empty() => {
+                            if bg_buf.cancelled.load(Ordering::Acquire) {
+                                return;
+                            }
+                            let remain = (total_len - cursor) as usize;
+                            let take = chunk.len().min(remain);
+                            let mut decrypted = chunk[..take].to_vec();
+                            if let Some(ref idx) = bg_index {
+                                idx.decrypt_range(cursor, &mut decrypted);
+                            }
+                            {
+                                let mut guard = bg_buf.data.write().unwrap_or_else(|e| e.into_inner());
+                                guard.extend_from_slice(&decrypted);
+                            }
+                            cursor += take as u64;
+                            bg_buf.notify.notify_waiters();
+                        }
+                        Ok(Some(_)) => continue,
+                        _ => break,
+                    }
+                }
+            } else {
+                while cursor < total_len {
+                    if bg_buf.cancelled.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match resp.chunk().await {
+                        Ok(Some(chunk)) if !chunk.is_empty() => {
+                            if bg_buf.cancelled.load(Ordering::Acquire) {
+                                return;
+                            }
+                            let remain = (total_len - cursor) as usize;
+                            let take = chunk.len().min(remain);
+                            let mut decrypted = chunk[..take].to_vec();
+                            if let Some(ref idx) = bg_index {
+                                idx.decrypt_range(cursor, &mut decrypted);
+                            }
+                            {
+                                let mut guard = bg_buf.data.write().unwrap_or_else(|e| e.into_inner());
+                                guard.extend_from_slice(&decrypted);
+                            }
+                            cursor += take as u64;
+                            bg_buf.notify.notify_waiters();
+                        }
+                        Ok(Some(_)) => continue,
+                        _ => break,
+                    }
                 }
             }
             if cursor >= total_len {
@@ -468,6 +536,8 @@ async fn handle_conn(
             }
             continue;
         }
+        // 播放器真正发起 GET 取流时唤醒懒下载会话
+        session.buf.ensure_started();
 
         let (is_partial, start, end) = match range_hdr.as_deref() {
             Some(r) => match parse_range_header(r, total) {

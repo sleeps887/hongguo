@@ -163,8 +163,12 @@ async fn get_danmaku(
 }
 
 #[tauri::command]
-async fn prepare_stream(vid: String, definition: Option<u32>) -> Result<PreparedStreamDto, String> {
-    service::prepare_stream(&vid, definition).await
+async fn prepare_stream(
+    vid: String,
+    definition: Option<u32>,
+    lazy: Option<bool>,
+) -> Result<PreparedStreamDto, String> {
+    service::prepare_stream(&vid, definition, lazy.unwrap_or(false)).await
 }
 
 #[tauri::command]

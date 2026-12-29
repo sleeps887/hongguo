@@ -951,6 +951,7 @@ async fn resolve_play_info(
 pub async fn prepare_stream(
     vid: &str,
     definition: Option<u32>,
+    lazy: bool,
 ) -> Result<PreparedStreamDto, String> {
     let cache_key = format!("{vid}_{}", definition.unwrap_or(0));
     if let Some((url, def, codec)) = stream_proxy::lookup_registered(&cache_key).await {
@@ -992,6 +993,7 @@ pub async fn prepare_stream(
         http_client().clone(),
         info.url,
         key,
+        lazy,
     )
     .await?;
 
