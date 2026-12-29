@@ -4,6 +4,7 @@
   "private": true,
   "description": "红果短剧跨平台原生客户端 (Windows .exe / Android .apk / iOS .ipa)",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "build:win": "tauri build --bundles nsis",
     "android:init": "tauri android init",
