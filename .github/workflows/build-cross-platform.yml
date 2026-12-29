@@ -149,10 +149,41 @@ jobs:
         run: |
           set -o pipefail
           export PATH="$PWD/node_modules/.bin:$HOME/.cargo/bin:$PATH"
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET="14.0"
+
+          # 1. 直接编译 iOS arm64 Rust 静态库（tauri-build 会自动内嵌 web/ 前端资源）
+          if ! cargo build --manifest-path src-tauri/Cargo.toml --release --target aarch64-apple-ios 2>&1 | tee /tmp/ios_rust.log; then
+            ERR_TAIL=$(tail -n 35 /tmp/ios_rust.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g')
+            echo "::error title=iOS Rust Build Tail::${ERR_TAIL}"
+            exit 1
+          fi
+
+          STATIC_LIB="src-tauri/target/aarch64-apple-ios/release/libhongguo_cross_lib.a"
+          test -f "$STATIC_LIB"
+          mkdir -p src-tauri/gen/apple/Externals/arm64/release
+          mkdir -p src-tauri/gen/apple/Externals/arm64/Release
+          cp "$STATIC_LIB" src-tauri/gen/apple/Externals/arm64/release/libapp.a
+          cp "$STATIC_LIB" src-tauri/gen/apple/Externals/arm64/Release/libapp.a
+
+          # 2. 跳过 Xcode 内依赖 tauri-cli 本地 socket 的 Build Rust Code 阶段（已预编译静态库）
           XCPROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
-          echo "Project: $XCPROJ"
+          python3 -c '
+          import pathlib, sys
+          pbx = pathlib.Path(sys.argv[1]) / "project.pbxproj"
+          txt = pbx.read_text(encoding="utf-8")
+          out = []
+          for line in txt.splitlines():
+              if "xcode-script" in line:
+                  out.append("\t\t\tshellScript = \"echo Using prebuilt libapp.a\\n\";")
+              else:
+                  out.append(line)
+          pbx.write_text("\n".join(out) + "\n", encoding="utf-8")
+          ' "$XCPROJ"
+
+          # 3. 无签名构建 .app 并打包 .ipa
           SCHEME=$(xcodebuild -list -project "$XCPROJ" | awk '/Schemes:/{flag=1;next} flag && NF{print $1; exit}')
-          echo "Scheme: $SCHEME"
+          echo "Project: $XCPROJ | Scheme: $SCHEME"
           if ! xcodebuild -project "$XCPROJ" \
             -scheme "$SCHEME" \
             -configuration release \
@@ -165,7 +196,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build 2>&1 | tee /tmp/ios_build.log; then
             ERR_TAIL=$(tail -n 35 /tmp/ios_build.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g')
-            echo "::error title=iOS Build Tail::${ERR_TAIL}"
+            echo "::error title=iOS Xcode Build Tail::${ERR_TAIL}"
             exit 1
           fi
           APP_PATH=$(find src-tauri/gen/apple/build/Build/Products -maxdepth 3 -name "*.app" | head -n 1)
