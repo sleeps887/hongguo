@@ -77,15 +77,19 @@ fn data_dir() -> PathBuf {
 fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        let builder = reqwest::Client::builder()
             .tcp_nodelay(true)
             .timeout(Duration::from_secs(25))
             .connect_timeout(Duration::from_secs(6))
             .pool_max_idle_per_host(16)
             .pool_idle_timeout(Duration::from_secs(90))
-            .user_agent(hongguo_signer::video_ua())
-            .build()
-            .expect("http client")
+            .user_agent(hongguo_signer::video_ua());
+        #[cfg(target_os = "android")]
+        let builder = match hongguo_common::utils::tls::webpki_tls_config() {
+            Ok(cfg) => builder.use_preconfigured_tls(cfg),
+            Err(_) => builder,
+        };
+        builder.build().expect("http client")
     })
 }
 
