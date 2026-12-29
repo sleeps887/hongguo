@@ -1,6 +1,7 @@
 //! 跨平台本地 HTTP/1.1 Keep-Alive Range 流式解密代理（适配 Windows WebView2 / Android WebView / iOS WKWebView）。
 
 use crate::decrypt::StreamIndex;
+use base64::Engine;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -11,6 +12,7 @@ use tokio::sync::{Notify, OnceCell};
 
 const INITIAL_HEAD_BYTES: usize = 128 * 1024;
 const MAX_SESSIONS: usize = 2;
+const MAX_COVER_CACHE: usize = 128;
 
 const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range, Content-Type\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n";
 
@@ -37,11 +39,31 @@ impl Drop for StreamSession {
     }
 }
 
+type CoverCache = Arc<Mutex<HashMap<String, (String, Vec<u8>)>>>;
+
 struct ProxyServer {
     port: u16,
     sessions: Arc<Mutex<HashMap<u64, Arc<StreamSession>>>>,
     key_index: Mutex<HashMap<String, (u64, u32, String)>>,
     next_id: AtomicU64,
+}
+
+fn cover_http_client() -> reqwest::Client {
+    let builder = reqwest::Client::builder()
+        .tcp_nodelay(true)
+        .timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(5))
+        .user_agent(hongguo_signer::video_ua());
+    #[cfg(target_os = "android")]
+    let builder = match hongguo_common::utils::tls::webpki_tls_config() {
+        Ok(cfg) => builder.use_preconfigured_tls(cfg),
+        Err(_) => builder,
+    };
+    builder.build().expect("cover http client")
+}
+
+pub async fn proxy_origin() -> String {
+    format!("http://127.0.0.1:{}", server().await.port)
 }
 
 async fn server() -> &'static ProxyServer {
@@ -51,6 +73,8 @@ async fn server() -> &'static ProxyServer {
             let sessions: Arc<Mutex<HashMap<u64, Arc<StreamSession>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
             let sessions_bg = sessions.clone();
+            let covers: CoverCache = Arc::new(Mutex::new(HashMap::new()));
+            let http = Arc::new(cover_http_client());
             let listener = TcpListener::bind("127.0.0.1:0")
                 .await
                 .expect("bind local stream proxy");
@@ -62,8 +86,10 @@ async fn server() -> &'static ProxyServer {
                     };
                     let _ = socket.set_nodelay(true);
                     let map = sessions_bg.clone();
+                    let cov = covers.clone();
+                    let cli = http.clone();
                     tokio::spawn(async move {
-                        let _ = handle_conn(socket, map).await;
+                        let _ = handle_conn(socket, map, cov, cli).await;
                     });
                 }
             });
@@ -281,6 +307,8 @@ fn parse_range_header(line: &str, total: u64) -> Option<(u64, u64)> {
 async fn handle_conn(
     mut stream: TcpStream,
     sessions: Arc<Mutex<HashMap<u64, Arc<StreamSession>>>>,
+    covers: CoverCache,
+    http: Arc<reqwest::Client>,
 ) -> std::io::Result<()> {
     let mut req_buf = vec![0u8; 8192];
     loop {
@@ -328,6 +356,78 @@ async fn handle_conn(
                 "HTTP/1.1 204 No Content\r\n{CORS_HEADERS}Content-Length: 0\r\nConnection: {conn_hdr}\r\n\r\n"
             );
             stream.write_all(resp.as_bytes()).await?;
+            if want_close {
+                return Ok(());
+            }
+            continue;
+        }
+
+        if let Some(b64) = path.strip_prefix("/cover?u=") {
+            let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(b64.as_bytes())
+                .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(b64.as_bytes()))
+                .ok()
+                .and_then(|v| String::from_utf8(v).ok())
+                .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+
+            let Some(target_url) = decoded else {
+                let resp = format!(
+                    "HTTP/1.1 400 Bad Request\r\n{CORS_HEADERS}Content-Length: 0\r\nConnection: {conn_hdr}\r\n\r\n"
+                );
+                stream.write_all(resp.as_bytes()).await?;
+                if want_close {
+                    return Ok(());
+                }
+                continue;
+            };
+
+            let cached = covers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&target_url)
+                .cloned();
+
+            let result = if let Some(hit) = cached {
+                Some(hit)
+            } else {
+                match http.get(&target_url).send().await {
+                    Ok(r) if r.status().is_success() => {
+                        let ct = r
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("application/octet-stream")
+                            .to_string();
+                        match r.bytes().await {
+                            Ok(bytes) if !bytes.is_empty() && bytes.len() <= 4 * 1024 * 1024 => {
+                                let v = bytes.to_vec();
+                                let mut g = covers.lock().unwrap_or_else(|e| e.into_inner());
+                                if g.len() >= MAX_COVER_CACHE {
+                                    g.clear();
+                                }
+                                g.insert(target_url.clone(), (ct.clone(), v.clone()));
+                                Some((ct, v))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            };
+
+            if let Some((ct, body)) = result {
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\n{CORS_HEADERS}Content-Type: {ct}\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\nConnection: {conn_hdr}\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(hdr.as_bytes()).await?;
+                stream.write_all(&body).await?;
+            } else {
+                let resp = format!(
+                    "HTTP/1.1 502 Bad Gateway\r\n{CORS_HEADERS}Content-Length: 0\r\nConnection: {conn_hdr}\r\n\r\n"
+                );
+                stream.write_all(resp.as_bytes()).await?;
+            }
             if want_close {
                 return Ok(());
             }

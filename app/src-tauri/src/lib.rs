@@ -11,6 +11,11 @@ use storage::{FavoriteItem, HistoryItem};
 use tauri::Manager;
 
 #[tauri::command]
+async fn get_proxy_origin() -> String {
+    stream_proxy::proxy_origin().await
+}
+
+#[tauri::command]
 async fn get_recommend(
     tab: String,
     session_id: Option<String>,
@@ -105,6 +110,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_proxy_origin,
             get_recommend,
             get_browse,
             get_rank,

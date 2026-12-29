@@ -11,7 +11,9 @@
 
   const state = {
     tab: "discover",
+    proxyOrigin: "",
     discover: { channel: "16", items: [], nextOffset: 0, sessionId: "", hasMore: false, loading: false },
+    browse: { panel: [], filters: {}, items: [], nextOffset: 0, sessionId: "", hasMore: false, loading: false },
     rank: { tabs: [], tabIdx: 0, subIdx: 0, items: [], nextOffset: 0, sessionId: "", rankVersion: "", hasMore: false, loading: false },
     search: { query: "", items: [], nextOffset: 0, searchId: "", hasMore: false, loading: false },
     library: { mode: "history", history: [], favorites: [] },
@@ -47,6 +49,110 @@
       .replace(/"/g, "&quot;");
   }
 
+  // ---- 跨平台封面加载与 HEIC 自动解码（支持 Windows/Android/iOS） ----
+  const coverCache = new Map();
+  const coverInflight = new Map();
+  let heifDecoderInstance = null;
+
+  function toBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function ensureProxyOrigin() {
+    if (state.proxyOrigin) return state.proxyOrigin;
+    state.proxyOrigin = await invoke("get_proxy_origin");
+    return state.proxyOrigin;
+  }
+
+  function isHeifBytes(u8) {
+    if (u8.length < 12) return false;
+    return u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70;
+  }
+
+  function detectMime(u8) {
+    if (u8.length >= 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return "image/jpeg";
+    if (u8.length >= 4 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) return "image/png";
+    if (u8.length >= 12 && u8[0] === 0x52 && u8[1] === 0x49 && u8[8] === 0x57 && u8[9] === 0x45) return "image/webp";
+    return "image/jpeg";
+  }
+
+  async function decodeHeicToUrl(u8) {
+    if (typeof window.libheif !== "function") return null;
+    if (!heifDecoderInstance) {
+      const mod = window.libheif();
+      heifDecoderInstance = new mod.HeifDecoder();
+    }
+    const imgs = heifDecoderInstance.decode(u8);
+    if (!imgs || !imgs.length) return null;
+    const img = imgs[0];
+    const w = img.get_width();
+    const h = img.get_height();
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const imageData = ctx.createImageData(w, h);
+    await new Promise((resolve, reject) => {
+      img.display(imageData, (res) => (res ? resolve(res) : reject(new Error("HEIC display failed"))));
+    });
+    ctx.putImageData(imageData, 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return blob ? URL.createObjectURL(blob) : null;
+  }
+
+  async function resolveCoverUrl(rawUrl) {
+    if (!rawUrl || !rawUrl.startsWith("http")) return "";
+    if (coverCache.has(rawUrl)) return coverCache.get(rawUrl);
+    if (coverInflight.has(rawUrl)) return coverInflight.get(rawUrl);
+
+    const task = (async () => {
+      try {
+        const origin = await ensureProxyOrigin();
+        const resp = await fetch(`${origin}/cover?u=${toBase64Url(rawUrl)}`);
+        if (!resp.ok) return "";
+        const buf = await resp.arrayBuffer();
+        const u8 = new Uint8Array(buf);
+        let objUrl = "";
+        if (isHeifBytes(u8)) {
+          objUrl = (await decodeHeicToUrl(u8)) || "";
+        } else {
+          objUrl = URL.createObjectURL(new Blob([u8], { type: detectMime(u8) }));
+        }
+        if (objUrl) {
+          if (coverCache.size > 200) {
+            const firstKey = coverCache.keys().next().value;
+            const oldUrl = coverCache.get(firstKey);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            coverCache.delete(firstKey);
+          }
+          coverCache.set(rawUrl, objUrl);
+        }
+        return objUrl;
+      } catch {
+        return "";
+      } finally {
+        coverInflight.delete(rawUrl);
+      }
+    })();
+    coverInflight.set(rawUrl, task);
+    return task;
+  }
+
+  function hydrateCovers(root) {
+    const imgs = root.querySelectorAll("img[data-cover]");
+    imgs.forEach((img) => {
+      const raw = img.getAttribute("data-cover");
+      if (!raw) return;
+      img.removeAttribute("data-cover");
+      resolveCoverUrl(raw).then((url) => {
+        if (url) img.src = url;
+      });
+    });
+  }
+
   // ---- 导航切换 ----
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
@@ -57,6 +163,7 @@
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + tab));
     if (tab === "discover" && state.discover.items.length === 0) loadDiscover(true);
+    if (tab === "browse" && state.browse.items.length === 0) loadBrowse(true);
     if (tab === "rank" && state.rank.items.length === 0) loadRank(true);
     if (tab === "library") loadLibrary();
   }
@@ -74,7 +181,7 @@
       return `
         <article class="drama-card" data-idx="${idx}">
           <div class="cover-wrap">
-            <img src="${esc(it.cover)}" loading="lazy" alt="${esc(it.title)}" />
+            <img data-cover="${esc(it.cover)}" alt="" />
             ${badge ? `<span class="cover-badge">${esc(badge)}</span>` : ""}
             ${epText ? `<span class="cover-ep">${esc(epText)}</span>` : ""}
           </div>
@@ -87,6 +194,7 @@
     container.querySelectorAll(".drama-card").forEach((el) => {
       el.addEventListener("click", () => onOpen(items[Number(el.dataset.idx)]));
     });
+    hydrateCovers(container);
   }
 
   // ---- 推荐流 ----
@@ -111,15 +219,26 @@
       grid.innerHTML = `<div class="empty-tip">正在加载推荐...</div>`;
     }
     try {
-      const page = await invoke("get_recommend", {
-        tab: state.discover.channel,
-        sessionId: state.discover.sessionId,
-        offset: state.discover.nextOffset,
-      });
-      state.discover.items = reset ? page.items : state.discover.items.concat(page.items || []);
-      state.discover.nextOffset = page.nextOffset || 0;
-      state.discover.sessionId = page.sessionId || state.discover.sessionId;
-      state.discover.hasMore = Boolean(page.hasMore);
+      const targetCount = reset ? 12 : state.discover.items.length + 12;
+      for (let round = 0; round < 4; round++) {
+        const page = await invoke("get_recommend", {
+          tab: state.discover.channel,
+          sessionId: state.discover.sessionId,
+          offset: state.discover.nextOffset,
+        });
+        const incoming = page.items || [];
+        const seen = new Set(state.discover.items.map((x) => x.seriesId));
+        for (const it of incoming) {
+          if (it.seriesId && !seen.has(it.seriesId)) {
+            seen.add(it.seriesId);
+            state.discover.items.push(it);
+          }
+        }
+        state.discover.nextOffset = page.nextOffset || 0;
+        state.discover.sessionId = page.sessionId || state.discover.sessionId;
+        state.discover.hasMore = Boolean(page.hasMore);
+        if (!state.discover.hasMore || state.discover.items.length >= targetCount || incoming.length === 0) break;
+      }
       renderCardGrid(grid, state.discover.items, (it) => openSeries(it.seriesId, it.title, it.cover, 1));
       $("btn-more-discover").hidden = !state.discover.hasMore;
     } catch (err) {
@@ -127,6 +246,63 @@
       if (reset) grid.innerHTML = `<div class="empty-tip">加载失败：${esc(err)}</div>`;
     } finally {
       state.discover.loading = false;
+    }
+  }
+
+  // ---- 片库（多维筛选） ----
+  $("btn-more-browse").addEventListener("click", () => loadBrowse(false));
+
+  function renderBrowsePanel() {
+    const wrap = $("browse-filters");
+    if (!state.browse.panel.length) { wrap.innerHTML = ""; return; }
+    const firstRow = state.browse.panel[0];
+    const curVal = state.browse.filters.genre || "";
+    wrap.innerHTML = `<button class="chip ${curVal === "" ? "active" : ""}" data-val="">全部</button>` +
+      (firstRow.items || []).map((it) =>
+        `<button class="chip ${curVal === it.id ? "active" : ""}" data-val="${esc(it.id)}">${esc(it.name)}</button>`
+      ).join("");
+    wrap.querySelectorAll(".chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.browse.filters = { genre: b.dataset.val || "" };
+        renderBrowsePanel();
+        loadBrowse(true);
+      });
+    });
+  }
+
+  async function loadBrowse(reset) {
+    if (state.browse.loading) return;
+    state.browse.loading = true;
+    const grid = $("browse-grid");
+    if (reset) {
+      state.browse.items = [];
+      state.browse.nextOffset = 0;
+      state.browse.sessionId = "";
+      grid.innerHTML = `<div class="empty-tip">正在加载片库...</div>`;
+    }
+    try {
+      const dto = await invoke("get_browse", {
+        needPanel: state.browse.panel.length === 0,
+        filters: state.browse.filters,
+        offset: state.browse.nextOffset,
+        sessionId: state.browse.sessionId,
+      });
+      if (dto.panel && dto.panel.length && state.browse.panel.length === 0) {
+        state.browse.panel = dto.panel;
+        renderBrowsePanel();
+      }
+      const page = dto.page || {};
+      state.browse.items = reset ? (page.items || []) : state.browse.items.concat(page.items || []);
+      state.browse.nextOffset = page.nextOffset || 0;
+      state.browse.sessionId = page.sessionId || state.browse.sessionId;
+      state.browse.hasMore = Boolean(page.hasMore);
+      renderCardGrid(grid, state.browse.items, (it) => openSeries(it.seriesId, it.title, it.cover, 1));
+      $("btn-more-browse").hidden = !state.browse.hasMore;
+    } catch (err) {
+      toast("加载片库失败: " + err);
+      if (reset) grid.innerHTML = `<div class="empty-tip">加载失败：${esc(err)}</div>`;
+    } finally {
+      state.browse.loading = false;
     }
   }
 
@@ -195,7 +371,7 @@
       listEl.innerHTML = state.rank.items.map((it, idx) => `
         <article class="rank-item" data-idx="${idx}">
           <div class="rank-num ${idx < 3 ? "top" : ""}">${idx + 1}</div>
-          <img class="rank-cover" src="${esc(it.cover)}" loading="lazy" alt="${esc(it.title)}" />
+          <img class="rank-cover" data-cover="${esc(it.cover)}" alt="" />
           <div class="rank-info">
             <div class="rank-title">${esc(it.title)}</div>
             <div class="rank-desc">${esc(it.subTitle || it.description || "")}</div>
@@ -208,6 +384,7 @@
           openSeries(it.seriesId, it.title, it.cover, 1);
         });
       });
+      hydrateCovers(listEl);
       $("btn-more-rank").hidden = !state.rank.hasMore;
     } catch (err) {
       toast("加载榜单失败: " + err);
