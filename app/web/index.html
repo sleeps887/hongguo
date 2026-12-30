@@ -147,6 +147,9 @@
             <span class="full-bar-arrow">›</span>
           </button>
 
+          <!-- 清屏模式下右下角退出清屏悬浮胶囊 -->
+          <button id="feed-btn-exit-clean" class="feed-exit-clean-btn" hidden>退出清屏</button>
+
           <!-- 底部极简控制条（细进度条 + 弹幕 / 清晰度 / 倍速 / 静音 / 全屏） -->
           <div class="feed-bottom-bar">
             <div class="feed-progress-wrap" id="feed-progress-wrap">
@@ -450,6 +453,93 @@
 
         <div class="ep-sheet-footer">
           <button id="ep-sheet-btn-fav" class="ep-sheet-fav-btn" type="button">☆ 收藏</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 长按视频弹出纯白功能菜单（1:1 复刻原版红果：倍速/清晰度/不感兴趣/清屏/弹幕/定时关闭） -->
+    <div id="lp-sheet" class="lp-sheet-mask" hidden>
+      <div class="lp-sheet-panel" id="lp-sheet-panel">
+        <div class="ep-sheet-handle"></div>
+        <div class="lp-card">
+          <div class="lp-row">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span>倍速</span>
+            </div>
+            <div class="lp-seg" id="lp-rate-seg">
+              <button type="button" data-rate="0.75">0.75x</button>
+              <button type="button" data-rate="1">1x</button>
+              <button type="button" data-rate="1.25">1.25x</button>
+              <button type="button" data-rate="1.5">1.5x</button>
+              <button type="button" data-rate="2">2x</button>
+              <button type="button" data-rate="3">3x</button>
+            </div>
+          </div>
+
+          <div class="lp-row">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15V9m0 3h3m0-3v6m4-6h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2V9z"/></svg>
+              <span>清晰度</span>
+            </div>
+            <div class="lp-seg" id="lp-quality-seg">
+              <button type="button" data-q="">智能</button>
+              <button type="button" data-q="480">480P</button>
+              <button type="button" data-q="540">540P</button>
+              <button type="button" data-q="720">720P</button>
+              <button type="button" data-q="1080">1080P</button>
+            </div>
+          </div>
+
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-dislike">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>
+              <span>不感兴趣</span>
+            </div>
+            <span class="lp-val">跳过此剧 ›</span>
+          </button>
+
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-clean">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 9h3v3M16 15h-3v-3"/></svg>
+              <span>清屏播放</span>
+            </div>
+            <span class="lp-switch" id="lp-sw-clean"><i></i></span>
+          </button>
+
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-danmaku">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h6M7 14h10"/></svg>
+              <span>弹幕</span>
+            </div>
+            <span class="lp-switch on" id="lp-sw-danmaku"><i></i></span>
+          </button>
+
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-autonext">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              <span>自动连播下一集</span>
+            </div>
+            <span class="lp-switch on" id="lp-sw-autonext"><i></i></span>
+          </button>
+        </div>
+
+        <div class="lp-card">
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-sleep">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M5 3L2 6m20 0-3-3"/></svg>
+              <span>定时关闭</span>
+            </div>
+            <span class="lp-val" id="lp-sleep-val">关闭 ›</span>
+          </button>
+
+          <button type="button" class="lp-row lp-clickable" id="lp-btn-detail">
+            <div class="lp-row-left">
+              <svg class="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span>查看作品详情与剧评</span>
+            </div>
+            <span class="lp-val">›</span>
+          </button>
         </div>
       </div>
     </div>

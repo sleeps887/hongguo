@@ -844,7 +844,13 @@
     loadRepliesIntoBox(box, btn, cid, true);
   }
 
+  let suppressNextVideoClick = false;
+
   function toggleFeedPlay() {
+    if (suppressNextVideoClick) {
+      suppressNextVideoClick = false;
+      return;
+    }
     if (!feedVideo.src) return;
     if (feedVideo.paused) {
       feedVideo.play().catch(() => {});
@@ -1128,6 +1134,190 @@
       setTimeout(() => $("search-input")?.focus(), 100);
     });
   }
+
+  // ---- 长按视频弹出纯白功能菜单（倍速 / 清晰度 / 不感兴趣 / 清屏 / 弹幕 / 定时关闭） ----
+  const lpSheetMask = $("lp-sheet");
+  let lpOpen = false;
+  let lpCloseTimer = null;
+  let sleepTimer = null;
+  const sleepModes = [
+    { label: "关闭", mins: 0 },
+    { label: "15分钟", mins: 15 },
+    { label: "30分钟", mins: 30 },
+    { label: "60分钟", mins: 60 },
+  ];
+  let sleepIdx = 0;
+
+  function syncLongPressUI() {
+    $("lp-rate-seg").querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.rate) === Number(state.discover.rate));
+    });
+    $("lp-quality-seg").querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.q === String(state.discover.quality || ""));
+    });
+    $("lp-sw-clean").classList.toggle("on", feedStage.classList.contains("clean-mode"));
+    $("lp-sw-danmaku").classList.toggle("on", state.discover.danmakuEnabled);
+    $("lp-sw-autonext").classList.toggle("on", state.discover.autoNext);
+    $("lp-sleep-val").textContent = `${sleepModes[sleepIdx].label} ›`;
+  }
+
+  function openLongPressSheet() {
+    if (state.tab !== "discover" || state.player.open || ddState.open || epSheetState.open) return;
+    clearTimeout(lpCloseTimer);
+    lpOpen = true;
+    syncLongPressUI();
+    lpSheetMask.hidden = false;
+    requestAnimationFrame(() => lpSheetMask.classList.add("open"));
+  }
+
+  function closeLongPressSheet() {
+    if (!lpOpen) return;
+    lpOpen = false;
+    lpSheetMask.classList.remove("open");
+    clearTimeout(lpCloseTimer);
+    lpCloseTimer = setTimeout(() => {
+      if (!lpOpen) lpSheetMask.hidden = true;
+    }, 260);
+  }
+
+  lpSheetMask.addEventListener("click", (e) => {
+    if (e.target === lpSheetMask) closeLongPressSheet();
+  });
+
+  $("lp-rate-seg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.discover.rate = Number(btn.dataset.rate) || 1;
+    localStorage.setItem("hg:rate", String(state.discover.rate));
+    $("feed-sel-rate").value = String(state.discover.rate);
+    feedVideo.playbackRate = state.discover.rate;
+    syncFeedLabels(0);
+    syncLongPressUI();
+    toast(`已切换 ${state.discover.rate}x 倍速`);
+  });
+
+  $("lp-quality-seg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.discover.quality = btn.dataset.q;
+    localStorage.setItem("hg:quality", state.discover.quality);
+    $("feed-sel-quality").value = state.discover.quality;
+    syncFeedLabels(0);
+    syncLongPressUI();
+    closeLongPressSheet();
+    const it = state.discover.items[state.discover.currentIdx];
+    const eps = state.discover.currentDetail && state.discover.currentDetail.episodes;
+    const ep = eps && eps[state.discover.currentEpIndex];
+    if (it && ep) {
+      playFeedEpisode(it, state.discover.currentDetail, state.discover.currentEpIndex, ep);
+    } else {
+      playFeedAt(state.discover.currentIdx, feedVideo.currentTime || 0, true);
+    }
+    toast(state.discover.quality ? `正在切换 ${state.discover.quality}P` : "已切换智能画质");
+  });
+
+  $("lp-btn-dislike").addEventListener("click", () => {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (it && it.seriesId) markSeriesSeen(it.seriesId);
+    closeLongPressSheet();
+    state.discover.seriesLock = false;
+    syncSeriesLockUI();
+    toast("已减少此类推荐");
+    commitSlideStep(1);
+  });
+
+  function setCleanMode(flag) {
+    feedStage.classList.toggle("clean-mode", Boolean(flag));
+    $("feed-btn-exit-clean").hidden = !flag;
+    syncLongPressUI();
+  }
+
+  $("lp-btn-clean").addEventListener("click", () => {
+    const next = !feedStage.classList.contains("clean-mode");
+    setCleanMode(next);
+    closeLongPressSheet();
+  });
+
+  $("feed-btn-exit-clean").addEventListener("click", (e) => {
+    e.stopPropagation();
+    setCleanMode(false);
+  });
+
+  $("lp-btn-danmaku").addEventListener("click", () => {
+    toggleDanmaku();
+    syncLongPressUI();
+  });
+
+  $("lp-btn-autonext").addEventListener("click", () => {
+    state.discover.autoNext = !state.discover.autoNext;
+    syncLongPressUI();
+    toast(state.discover.autoNext ? "已开启自动连播" : "已关闭自动连播");
+  });
+
+  $("lp-btn-sleep").addEventListener("click", () => {
+    sleepIdx = (sleepIdx + 1) % sleepModes.length;
+    clearTimeout(sleepTimer);
+    sleepTimer = null;
+    const m = sleepModes[sleepIdx];
+    if (m.mins > 0) {
+      sleepTimer = setTimeout(() => {
+        feedVideo.pause();
+        videoEl.pause();
+        sleepIdx = 0;
+        syncLongPressUI();
+        toast("定时关闭已生效，已自动暂停播放");
+      }, m.mins * 60 * 1000);
+      toast(`将在 ${m.label} 后自动暂停`);
+    } else {
+      toast("已关闭定时暂停");
+    }
+    syncLongPressUI();
+  });
+
+  $("lp-btn-detail").addEventListener("click", () => {
+    closeLongPressSheet();
+    openCurrentFeedDetail();
+  });
+
+  // 触屏 & 鼠标长按 420ms 弹出菜单（移动 >10px 立即取消，不与上下滑冲突）
+  (() => {
+    let lpTimer = null;
+    let sx = 0;
+    let sy = 0;
+
+    const cancelLp = () => {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+    };
+
+    feedStage.addEventListener("pointerdown", (e) => {
+      if (state.tab !== "discover" || state.player.open || lpOpen) return;
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      if (isInteractiveControl(e.target) || e.target?.closest?.("#feed-btn-exit-clean")) return;
+      sx = e.clientX;
+      sy = e.clientY;
+      cancelLp();
+      lpTimer = setTimeout(() => {
+        lpTimer = null;
+        suppressNextVideoClick = true;
+        setTimeout(() => { suppressNextVideoClick = false; }, 450);
+        openLongPressSheet();
+      }, 420);
+    });
+
+    feedStage.addEventListener("pointermove", (e) => {
+      if (!lpTimer) return;
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelLp();
+    });
+
+    feedStage.addEventListener("pointerup", cancelLp);
+    feedStage.addEventListener("pointercancel", cancelLp);
+    feedStage.addEventListener("contextmenu", (e) => {
+      if (isInteractiveControl(e.target)) return;
+      e.preventDefault();
+      openLongPressSheet();
+    });
+  })();
 
   // ---- 60fps 三屏轨道跟手滑动 + 惯性吸附切换（手机触控 & 桌面滚轮通用） ----
   function fillNeighborSlide(prefix, item, labelText) {
@@ -3731,6 +3921,10 @@
   // ---- 桌面端键盘快捷键 ----
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (lpOpen) {
+      if (e.key === "Escape") closeLongPressSheet();
+      return;
+    }
     if (epSheetState.open) {
       if (e.key === "Escape") closeEpisodeSheet();
       return;
