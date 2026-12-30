@@ -172,12 +172,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :NSLocalNetworkUsageDescription 用于本地视频流解密播放" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST" || \
           /usr/libexec/PlistBuddy -c "Set :UIRequiresFullScreen true" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || \
-          /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle UIStatusBarStyleLightContent" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || \
-          /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" "$PLIST" || true
-          for sc in snssdk8662 dragon8662 snssdk1128 hongguoduanju; do
+          for sc in dragonplaylet hongguoduanju hongguo phoenix snssdk513755 snssdk8662 snssdk1128; do
             /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes: string $sc" "$PLIST" || true
           done
       - name: Build Unsigned iOS IPA (TrollStore / AltStore / Sideloadly Ready)

@@ -90,8 +90,8 @@ pub fn start_warmup() {
     tauri::async_runtime::spawn(async {
         let _ = crate::stream_proxy::proxy_origin().await;
         if let Ok(env) = load_or_register_env().await {
-            // App 启动第一时间抢跑推荐首页并写入缓存，同时对首条做 Lazy-Drain 128KB 轻预热（不抢带宽）
-            if let Ok(page) = recommend::fetch_recommend_feed("0", "", 0, &[], &env).await {
+            // App 启动第一时间抢跑「推荐(16)」首页并写入缓存，同时对首条做 Lazy-Drain 128KB 轻预热（不抢带宽）
+            if let Ok(page) = recommend::fetch_recommend_feed("16", "", 0, &[], &env).await {
                 if let Some(first) = page.items.first()
                     && !first.vid.is_empty()
                 {
@@ -100,7 +100,7 @@ pub fn start_warmup() {
                         let _ = prepare_stream(&vid, None, true).await;
                     });
                 }
-                cache_put(recommend_cache(), "0".to_string(), page);
+                cache_put(recommend_cache(), "16".to_string(), page);
             }
         }
     });

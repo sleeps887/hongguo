@@ -116,6 +116,10 @@ async fn open_external_url(url: String) -> Result<bool, String> {
             let app_cls = objc2::class!(UIApplication);
             let shared: *mut AnyObject = objc2::msg_send![app_cls, sharedApplication];
             if !shared.is_null() {
+                let can: bool = objc2::msg_send![shared, canOpenURL: ns_url];
+                if !can {
+                    return Ok(false);
+                }
                 let empty_dict_cls = objc2::class!(NSDictionary);
                 let opts: *mut AnyObject = objc2::msg_send![empty_dict_cls, dictionary];
                 let nil: *mut AnyObject = std::ptr::null_mut();

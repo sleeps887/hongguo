@@ -375,27 +375,35 @@
       toast("请等待二维码生成完成");
       return;
     }
+    haptic("light");
     const encoded = encodeURIComponent(qrIndexUrl);
-    // 优先尝试拉起官方红果短剧 App（dragon8662 / snssdk8662），同时回落打开官方扫码确认链接（Universal Link）
-    const deepLink = `snssdk8662://webview?url=${encoded}`;
-    toast("正在跳转「红果免费短剧」确认登录...");
-    try {
-      const ok = await invoke("open_external_url", { url: deepLink });
-      if (!ok) {
-        await invoke("open_external_url", { url: qrIndexUrl });
-      } else {
-        // 若未安装或 scheme 未拦截，1.2 秒后回落打开 HTTPS 授权链接
-        setTimeout(() => {
-          if (!$("login-modal").hidden && document.visibilityState === "visible") {
-            invoke("open_external_url", { url: qrIndexUrl }).catch(() => {
-              window.location.href = qrIndexUrl;
-            });
-          }
-        }, 1200);
-      }
-    } catch {
-      window.location.href = qrIndexUrl;
+    // 依次通过 iOS canOpenURL 精准探测本机「红果免费短剧」Scheme，绝不误跳番茄小说
+    const candidates = [
+      `dragonplaylet://webview?url=${encoded}`,
+      `hongguoduanju://webview?url=${encoded}`,
+      `hongguo://webview?url=${encoded}`,
+      `phoenix://webview?url=${encoded}`,
+      `snssdk513755://webview?url=${encoded}`,
+      `snssdk8662://webview?url=${encoded}`,
+      `dragonplaylet://`,
+      `hongguoduanju://`,
+    ];
+    for (const u of candidates) {
+      try {
+        const ok = await invoke("open_external_url", { url: u });
+        if (ok) {
+          toast("已跳转「红果免费短剧」，请确认登录");
+          return;
+        }
+      } catch {}
     }
+    // 若未检测到红果短剧独立 Scheme，自动复制授权链接并提示（避免跳进番茄小说）
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(qrIndexUrl);
+      }
+    } catch {}
+    toast("未检测到红果直连协议，请改用「手机号验证码」登录或用另一设备扫码");
   }
 
   async function startQrFlow() {
@@ -1701,7 +1709,7 @@
   let dragLockedAxis = "";
   let dragRaf = 0;
 
-  const CHANNEL_ORDER = ["36", "39", "0"]; // 漫剧 -> 真人剧 -> 推荐
+  const CHANNEL_ORDER = ["36", "39", "16"]; // 漫剧(36) -> 真人剧(39) -> 推荐(16)
 
   function switchDiscoverChannel(chId) {
     if (state.discover.channel === chId && !state.discover.seriesLock) return;
@@ -1791,6 +1799,14 @@
     if (dragLockedAxis === "x") {
       dragCurX = dxRaw;
       if (e.cancelable) e.preventDefault();
+      // 横滑 60fps 轻量跟手视觉反馈，松手自动吸附切换或回弹
+      if (!dragRaf) {
+        dragRaf = requestAnimationFrame(() => {
+          dragRaf = 0;
+          const visualX = Math.max(-72, Math.min(72, dragCurX * 0.28));
+          feedTrack.style.transform = `translate3d(${visualX}px, 0, 0)`;
+        });
+      }
       return;
     }
     if (e.cancelable) e.preventDefault();
@@ -1817,8 +1833,11 @@
 
     // 横向滑动手势处理
     if (dragLockedAxis === "x") {
+      // 丝滑回正横向跟手偏移
+      setTrackY(0, true);
+      setTimeout(() => feedTrack.classList.remove("animating"), 230);
       const vx = dragCurX / dt;
-      const triggered = Math.abs(dragCurX) > 64 || (Math.abs(vx) > 0.35 && Math.abs(dragCurX) > 32);
+      const triggered = Math.abs(dragCurX) > 58 || (Math.abs(vx) > 0.32 && Math.abs(dragCurX) > 26);
       if (triggered) {
         if (state.discover.seriesLock) {
           // 已在单剧连续播放内：左滑（或从左边缘右滑）退出回到主界面
@@ -1956,6 +1975,86 @@
         }
       }, { passive: true });
     }
+
+    // 通用水平滑切 Tab 绑定器（剧场 / 榜单 / 我的 全部支持左右丝滑切页）
+    function bindHorizontalTabSwipe(pageEl, onSwipe) {
+      if (!pageEl) return;
+      let sx = 0, sy = 0, startAt = 0, tracking = false;
+      pageEl.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        // 避开横向滚动的 Tab 行本身，防止与标签条横向滚动打架
+        if (e.target && e.target.closest && e.target.closest(".theater-cat-row, .rank-tab-row, .chip-row, .ep-sheet-chunks")) {
+          tracking = false;
+          return;
+        }
+        tracking = true;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        startAt = performance.now();
+      }, { passive: true });
+      pageEl.addEventListener("touchend", (e) => {
+        if (!tracking || !e.changedTouches || !e.changedTouches[0]) return;
+        tracking = false;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = Math.abs(e.changedTouches[0].clientY - sy);
+        const dt = Math.max(16, performance.now() - startAt);
+        const vx = Math.abs(dx) / dt;
+        if (Math.abs(dx) > dy * 1.45 && (Math.abs(dx) > 56 || (vx > 0.35 && Math.abs(dx) > 30))) {
+          onSwipe(dx < 0 ? 1 : -1); // 手指左滑(+1切右项)，手指右滑(-1切左项)
+        }
+      }, { passive: true });
+    }
+
+    // 1. 剧场页左右滑：切换「找剧 / 真人剧 / 漫剧 / 热播 / 新剧」
+    bindHorizontalTabSwipe($("page-browse"), (delta) => {
+      const btns = Array.from(document.querySelectorAll("#theater-cats .theater-cat"));
+      if (!btns.length) return;
+      const cur = Math.max(0, btns.findIndex((b) => b.classList.contains("active")));
+      const next = cur + delta;
+      if (next < 0 || next >= btns.length) return;
+      haptic("selection");
+      btns[next].click();
+      btns[next].scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    });
+
+    // 2. 榜单页左右滑：切换二级子榜（滑到边界自动切一级主榜）
+    bindHorizontalTabSwipe($("page-rank"), (delta) => {
+      const tabs = state.rank.tabs || [];
+      if (!tabs.length) return;
+      const curTab = tabs[state.rank.tabIdx];
+      const subs = (curTab && curTab.subs) || [];
+      const nextSub = state.rank.subIdx + delta;
+      if (subs.length > 1 && nextSub >= 0 && nextSub < subs.length) {
+        haptic("selection");
+        state.rank.subIdx = nextSub;
+        renderRankTabs();
+        loadRank(true);
+        const activeSub = document.querySelector("#rank-subs .rank-tab-btn.active");
+        if (activeSub) activeSub.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      } else {
+        const nextTab = state.rank.tabIdx + delta;
+        if (nextTab < 0 || nextTab >= tabs.length) return;
+        haptic("selection");
+        state.rank.tabIdx = nextTab;
+        const newSubs = (tabs[nextTab] && tabs[nextTab].subs) || [];
+        state.rank.subIdx = delta < 0 && newSubs.length > 0 ? newSubs.length - 1 : 0;
+        renderRankTabs();
+        loadRank(true);
+        const activePrimary = document.querySelector("#rank-tabs .rank-tab-btn.active");
+        if (activePrimary) activePrimary.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
+    });
+
+    // 3. 我的页左右滑：切换「历史 / 收藏」
+    bindHorizontalTabSwipe($("page-library"), (delta) => {
+      const btns = Array.from(document.querySelectorAll("#library-tabs .chip"));
+      if (btns.length < 2) return;
+      const cur = Math.max(0, btns.findIndex((b) => b.classList.contains("active")));
+      const next = cur + delta;
+      if (next < 0 || next >= btns.length) return;
+      haptic("selection");
+      btns[next].click();
+    });
   })();
 
   async function stepFeed(delta, immediate = false) {
@@ -4435,6 +4534,25 @@
   }).catch(() => {});
   loadDiscover(true).then(() => {
     setTimeout(() => {
+      // 后台静默预热另外两个频道（漫剧 36 / 真人剧 39）首页数据，保证左右横滑 0ms 秒切不卡顿
+      ["36", "39"].forEach((ch) => {
+        if (ch !== state.discover.channel && !pageCache.discover.has(ch)) {
+          invoke("get_recommend", { tab: ch, sessionId: "", offset: 0, refresh: false, filterIds: recentFilterIds() })
+            .then((page) => {
+              const items = (page && page.items) || [];
+              if (items.length > 0 && !pageCache.discover.has(ch)) {
+                pageCache.discover.set(ch, {
+                  items,
+                  nextOffset: page.nextOffset || 0,
+                  sessionId: page.sessionId || "",
+                  hasMore: true,
+                });
+                saveFeedSnapshot(ch, items);
+              }
+            })
+            .catch(() => {});
+        }
+      });
       if (state.browse.items.length === 0) {
         invoke("get_browse", { needPanel: true, filters: {}, offset: 0, sessionId: "" })
           .then((dto) => {
