@@ -712,8 +712,8 @@
       if (!state.comments.items.length) {
         listEl.innerHTML = `<div class="empty-tip">暂无评论</div>`;
       } else {
-        listEl.innerHTML = state.comments.items.map((c) => `
-          <div class="comment-item">
+        listEl.innerHTML = state.comments.items.map((c, idx) => `
+          <div class="comment-item" data-cidx="${idx}">
             <img class="comment-avatar" data-cover="${esc(c.avatar || "")}" alt="" />
             <div class="comment-body">
               <div class="comment-user">
@@ -724,11 +724,16 @@
               <div class="comment-meta">
                 <span>${fmtTimeAgo(c.createTime)}</span>
                 <span>♥ ${fmtCount(c.diggCount, "0")}</span>
-                ${c.replyCount ? `<span>${c.replyCount}条回复</span>` : ""}
+                ${c.replyCount ? `<button type="button" class="reply-toggle-btn" data-cid="${esc(c.commentId || "")}" data-rcnt="${c.replyCount}">展开 ${c.replyCount} 条回复 ▾</button>` : ""}
               </div>
+              ${c.replyCount ? `<div class="reply-box" hidden></div>` : ""}
             </div>
           </div>`).join("");
         hydrateCovers(listEl);
+
+        listEl.querySelectorAll(".reply-toggle-btn").forEach((btn) => {
+          btn.addEventListener("click", () => toggleCommentReplies(btn));
+        });
       }
       $("btn-more-comments").hidden = !state.comments.hasMore;
     } catch (err) {
@@ -736,6 +741,87 @@
     } finally {
       state.comments.loading = false;
     }
+  }
+
+  async function loadRepliesIntoBox(box, btn, commentId, reset) {
+    if (box.dataset.loading === "1") return;
+    box.dataset.loading = "1";
+    const totalCnt = Number(btn.dataset.rcnt || 0);
+    if (reset) {
+      box.dataset.cursor = "";
+      box._items = [];
+      box.innerHTML = `<div class="reply-meta">正在加载回复...</div>`;
+    }
+    try {
+      const page = await invoke("get_comment_replies", {
+        mode: state.comments.mode,
+        vid: state.comments.vid || "",
+        seriesId: state.comments.seriesId,
+        commentId,
+        cursor: box.dataset.cursor || "",
+      });
+      const incoming = (page && page.items) || [];
+      box._items = reset ? incoming : (box._items || []).concat(incoming);
+      box.dataset.cursor = (page && page.nextCursor) || "";
+      const hasMore = Boolean(page && page.hasMore && box.dataset.cursor);
+
+      if (!box._items.length) {
+        box.innerHTML = `<div class="reply-meta">暂无可展示的回复</div>`;
+      } else {
+        const rows = box._items.map((r) => `
+          <div class="reply-item">
+            <img class="reply-avatar" data-cover="${esc(r.avatar || "")}" alt="" />
+            <div class="reply-body">
+              <div class="reply-user">
+                <span>${esc(r.userName || "观众")}</span>
+                ${r.replyToName ? ` <span class="reply-to">回复 @${esc(r.replyToName)}</span>` : ""}
+              </div>
+              <div class="reply-text">${esc(r.text)}</div>
+              <div class="reply-meta">
+                <span>${fmtTimeAgo(r.createTime)}</span>
+                <span>♥ ${fmtCount(r.diggCount, "0")}</span>
+              </div>
+            </div>
+          </div>`).join("");
+        const moreBtn = hasMore ? `<button type="button" class="reply-more-btn">展开更多回复 ▾</button>` : "";
+        const collapseBtn = `<button type="button" class="reply-collapse-btn">收起 ▴</button>`;
+        box.innerHTML = `${rows}<div class="reply-actions">${moreBtn}${collapseBtn}</div>`;
+        hydrateCovers(box);
+        const mBtn = box.querySelector(".reply-more-btn");
+        if (mBtn) mBtn.addEventListener("click", () => loadRepliesIntoBox(box, btn, commentId, false));
+        const cBtn = box.querySelector(".reply-collapse-btn");
+        if (cBtn) {
+          cBtn.addEventListener("click", () => {
+            box.hidden = true;
+            btn.textContent = `展开 ${totalCnt} 条回复 ▾`;
+          });
+        }
+      }
+      btn.textContent = `收起回复 ▴`;
+    } catch (err) {
+      if (reset) box.innerHTML = `<div class="reply-meta">加载回复失败：${esc(err)}</div>`;
+    } finally {
+      box.dataset.loading = "0";
+    }
+  }
+
+  function toggleCommentReplies(btn) {
+    const item = btn.closest(".comment-item");
+    const box = item && item.querySelector(".reply-box");
+    const cid = btn.dataset.cid;
+    const totalCnt = Number(btn.dataset.rcnt || 0);
+    if (!box || !cid) return;
+    if (!box.hidden) {
+      box.hidden = true;
+      btn.textContent = `展开 ${totalCnt} 条回复 ▾`;
+      return;
+    }
+    box.hidden = false;
+    if (box._items && box._items.length > 0) {
+      btn.textContent = `收起回复 ▴`;
+      return;
+    }
+    loadRepliesIntoBox(box, btn, cid, true);
   }
 
   function toggleFeedPlay() {

@@ -3,7 +3,7 @@ mod service;
 mod storage;
 mod stream_proxy;
 
-use hongguo_api::danmaku::{CommentPage, Danmaku, SeriesReviewPage};
+use hongguo_api::danmaku::{CommentPage, Danmaku, ReplyPage, SeriesReviewPage};
 use hongguo_api::detail::RelatedSeries;
 use hongguo_api::discover::{BrowseFilters, FeedPage};
 use hongguo_api::rank::RankPage;
@@ -154,6 +154,24 @@ async fn get_series_reviews(
 }
 
 #[tauri::command]
+async fn get_comment_replies(
+    mode: String,
+    vid: Option<String>,
+    series_id: String,
+    comment_id: String,
+    cursor: Option<String>,
+) -> Result<ReplyPage, String> {
+    service::fetch_comment_replies(
+        &mode,
+        vid.as_deref().unwrap_or(""),
+        &series_id,
+        &comment_id,
+        cursor.as_deref().unwrap_or(""),
+    )
+    .await
+}
+
+#[tauri::command]
 async fn get_danmaku(
     vid: String,
     series_id: String,
@@ -247,6 +265,7 @@ pub fn run() {
             get_related_series,
             get_episode_comments,
             get_series_reviews,
+            get_comment_replies,
             get_danmaku,
             prepare_stream,
             list_history,

@@ -826,6 +826,25 @@ pub async fn fetch_series_reviews(
     Ok(page)
 }
 
+pub async fn fetch_comment_replies(
+    mode: &str,
+    vid: &str,
+    series_id: &str,
+    comment_id: &str,
+    cursor: &str,
+) -> Result<danmaku::ReplyPage, String> {
+    let env = load_or_register_env().await?;
+    if mode == "episode" && !vid.is_empty() {
+        danmaku::fetch_comment_replies(vid, series_id, comment_id, cursor, &env)
+            .await
+            .map_err(|e| format!("加载回复失败: {e}"))
+    } else {
+        danmaku::fetch_review_replies(series_id, comment_id, cursor, &env)
+            .await
+            .map_err(|e| format!("加载回复失败: {e}"))
+    }
+}
+
 pub async fn fetch_danmaku(
     vid: &str,
     series_id: &str,
