@@ -22,6 +22,11 @@
 }
 
 html, body {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   margin: 0;
   padding: 0;
   width: 100%;
@@ -30,6 +35,7 @@ html, body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .app-shell {
@@ -3693,7 +3699,15 @@ html, body {
     border-radius: 2px;
   }
 
-  /* 手机端底栏在浅色页面自动切为纯白底黑字（对标原版红果「剧场」「我的」） */
+  /* 手机端底栏与主视图背景在浅色页面同步切浅色，杜绝底部漏出黑边 */
+  .app-shell.light-nav {
+    background: #f5f6f8;
+  }
+
+  .app-shell.light-nav .main-view {
+    background: #f5f6f8;
+  }
+
   .app-shell.light-nav .nav-bar {
     background: #ffffff;
     border-top: 1px solid #eceef2;

@@ -221,18 +221,21 @@ pub fn run() {
             storage::init(dir);
             service::start_warmup();
 
-            // iOS 原生层修复：禁用 WKWebView.scrollView 自动安全区缩进（根除 iPhone 14 Pro Max 底部 93pt 大黑条）
+            // iOS 原生层全屏加固：禁用 WKWebView.scrollView 自动安全区缩进与顶层滚动，根除 iPhone 顶部/底部黑条
             #[cfg(target_os = "ios")]
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.with_webview(|wv| unsafe {
                     use objc2::runtime::AnyObject;
                     let webview = wv.inner() as *mut AnyObject;
                     if !webview.is_null() {
+                        let _: () = objc2::msg_send![webview, setOpaque: true];
                         let scroll_view: *mut AnyObject = objc2::msg_send![webview, scrollView];
                         if !scroll_view.is_null() {
                             // UIScrollViewContentInsetAdjustmentNever = 2
                             let _: () = objc2::msg_send![scroll_view, setContentInsetAdjustmentBehavior: 2isize];
                             let _: () = objc2::msg_send![scroll_view, setAutomaticallyAdjustsScrollIndicatorInsets: false];
+                            let _: () = objc2::msg_send![scroll_view, setBounces: false];
+                            let _: () = objc2::msg_send![scroll_view, setScrollEnabled: false];
                         }
                     }
                     let vc = wv.view_controller() as *mut AnyObject;

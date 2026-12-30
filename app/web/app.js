@@ -4125,6 +4125,19 @@
     }, { passive: true });
   }
 
+  // iOS WKWebView 防黑条兜底：键盘收起 / 旋转 / 切回前台时立即归零顶层滚动偏移
+  const resetIosViewportScroll = () => {
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0);
+    }
+  };
+  window.addEventListener("focusout", () => setTimeout(resetIosViewportScroll, 60));
+  window.addEventListener("orientationchange", () => setTimeout(resetIosViewportScroll, 120));
+  window.addEventListener("pageshow", resetIosViewportScroll);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", resetIosViewportScroll);
+  }
+
   // 加载账号状态 + 收藏集合 + 首屏启动 + 后台静默预热片库与榜单
   refreshAccountStatus();
   invoke("list_favorites").then((favs) => {
