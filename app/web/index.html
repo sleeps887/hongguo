@@ -405,18 +405,48 @@
       </footer>
     </div>
 
-    <!-- 原生风格底部半屏选集抽屉（全屏大屏播放时随用随弹，不占播放画面） -->
+    <!-- 原生风格可上滑全屏纯白选集抽屉（1:1 复刻原版红果半屏↔全屏动效） -->
     <div id="episode-sheet" class="ep-sheet-mask" hidden>
       <div class="ep-sheet-panel" id="ep-sheet-panel">
-        <div class="ep-sheet-head">
-          <div class="ep-sheet-title-wrap">
-            <div id="ep-sheet-title" class="ep-sheet-title">选集</div>
-            <div id="ep-sheet-sub" class="ep-sheet-sub"></div>
+        <div class="ep-sheet-drag-zone" id="ep-sheet-drag-zone">
+          <div class="ep-sheet-handle"></div>
+          <div class="ep-sheet-fullbar">
+            <button id="btn-close-ep-sheet" class="ep-sheet-down-btn" title="收起" aria-label="收起">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
           </div>
-          <button id="btn-close-ep-sheet" class="dd-icon-btn" title="关闭" aria-label="关闭">✕</button>
+          <div class="ep-sheet-hero" id="ep-sheet-hero">
+            <img id="ep-sheet-cover" class="ep-sheet-cover" alt="" />
+            <div class="ep-sheet-title-wrap">
+              <div class="ep-sheet-title-row">
+                <span id="ep-sheet-title" class="ep-sheet-title">选集</span>
+                <span class="ep-sheet-arrow">›</span>
+              </div>
+              <div id="ep-sheet-sub" class="ep-sheet-sub"></div>
+            </div>
+          </div>
+          <div class="ep-sheet-tabs" id="ep-sheet-tabs">
+            <button class="ep-tab-btn" data-eptab="intro">简介</button>
+            <button class="ep-tab-btn active" data-eptab="episodes">选集</button>
+            <button class="ep-tab-btn" data-eptab="series">系列剧</button>
+          </div>
         </div>
-        <div id="ep-sheet-chunks" class="ep-sheet-chunks"></div>
-        <div id="ep-sheet-grid" class="ep-sheet-grid"></div>
+
+        <div id="ep-pane-episodes" class="ep-sheet-pane">
+          <div id="ep-sheet-chunks" class="ep-sheet-chunks"></div>
+          <div id="ep-sheet-grid" class="ep-sheet-grid"></div>
+        </div>
+        <div id="ep-pane-intro" class="ep-sheet-pane ep-pane-pad" hidden>
+          <div id="ep-sheet-tags" class="ep-sheet-tags"></div>
+          <p id="ep-sheet-intro-text" class="ep-sheet-intro-text"></p>
+        </div>
+        <div id="ep-pane-series" class="ep-sheet-pane ep-pane-pad" hidden>
+          <div id="ep-sheet-series-list" class="ep-sheet-series-list"></div>
+        </div>
+
+        <div class="ep-sheet-footer">
+          <button id="ep-sheet-btn-fav" class="ep-sheet-fav-btn" type="button">☆ 收藏</button>
+        </div>
       </div>
     </div>
 

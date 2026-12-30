@@ -2785,59 +2785,271 @@
     }
   });
 
-  // ---- 底部半屏选集抽屉 + 全屏大屏追剧播放（对标手机原版红果 App） ----
+  // ---- 底部半屏↔全屏可上滑弹性选集抽屉（1:1 复刻原版红果选集体验） ----
+  const epSheetMask = $("episode-sheet");
+  const epSheetPanel = $("ep-sheet-panel");
+  const epSheetDragZone = $("ep-sheet-drag-zone");
   const epSheetState = {
     open: false,
+    expanded: false,
+    tab: "episodes",
     chunkIdx: 0,
+    relatedLoadedFor: "",
+    closeTimer: null,
   };
 
-  function closeEpisodeSheet() {
-    epSheetState.open = false;
-    $("episode-sheet").hidden = true;
+  function setEpSheetExpanded(flag) {
+    epSheetState.expanded = Boolean(flag);
+    epSheetPanel.style.height = "";
+    epSheetPanel.style.transform = "";
+    epSheetPanel.classList.toggle("expanded", epSheetState.expanded);
   }
 
-  $("btn-close-ep-sheet").addEventListener("click", closeEpisodeSheet);
-  $("episode-sheet").addEventListener("click", (e) => {
-    if (e.target === $("episode-sheet")) closeEpisodeSheet();
+  function closeEpisodeSheet() {
+    if (!epSheetState.open) return;
+    epSheetState.open = false;
+    epSheetPanel.classList.remove("dragging");
+    epSheetPanel.style.height = "";
+    epSheetPanel.style.transform = "";
+    epSheetMask.classList.remove("open");
+    clearTimeout(epSheetState.closeTimer);
+    epSheetState.closeTimer = setTimeout(() => {
+      if (!epSheetState.open) {
+        epSheetMask.hidden = true;
+        epSheetPanel.classList.remove("expanded");
+        epSheetState.expanded = false;
+      }
+    }, 280);
+  }
+
+  $("btn-close-ep-sheet").addEventListener("click", () => {
+    if (epSheetState.expanded) setEpSheetExpanded(false);
+    else closeEpisodeSheet();
   });
+
+  epSheetMask.addEventListener("click", (e) => {
+    if (e.target === epSheetMask) closeEpisodeSheet();
+  });
+
+  $("ep-sheet-hero").addEventListener("click", () => {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    const curEpNum = (state.discover.currentDetail?.episodes?.[state.discover.currentEpIndex]?.vidIndex) || (state.discover.currentEpIndex + 1) || 1;
+    closeEpisodeSheet();
+    feedVideo.pause();
+    openDramaDetail(it.seriesId, it.title, it.cover, curEpNum);
+  });
+
+  $("ep-sheet-tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".ep-tab-btn");
+    if (!btn) return;
+    epSheetState.tab = btn.dataset.eptab || "episodes";
+    $("ep-sheet-tabs").querySelectorAll(".ep-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    $("ep-pane-episodes").hidden = epSheetState.tab !== "episodes";
+    $("ep-pane-intro").hidden = epSheetState.tab !== "intro";
+    $("ep-pane-series").hidden = epSheetState.tab !== "series";
+    if (epSheetState.tab === "series") loadEpSheetRelated();
+  });
+
+  $("ep-sheet-btn-fav").addEventListener("click", async () => {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    try {
+      const added = await invoke("toggle_favorite", {
+        item: {
+          seriesId: it.seriesId,
+          title: it.title,
+          cover: it.cover,
+          totalEpisodes: (state.discover.currentDetail?.episodes?.length) || it.episodeCnt || 0,
+          addedAt: Date.now(),
+        },
+      });
+      if (added) state.discover.favSet.add(it.seriesId);
+      else state.discover.favSet.delete(it.seriesId);
+      refreshFeedFavBtn();
+      syncEpSheetFavBtn();
+      invoke("sync_collect", { seriesId: it.seriesId, collect: Boolean(added) }).catch(() => {});
+      toast(added ? "已加入收藏" : "已取消收藏");
+    } catch (err) {
+      toast("收藏失败: " + err);
+    }
+  });
+
+  function syncEpSheetFavBtn() {
+    const it = state.discover.items[state.discover.currentIdx];
+    const faved = Boolean(it && state.discover.favSet.has(it.seriesId));
+    const btn = $("ep-sheet-btn-fav");
+    if (!btn) return;
+    btn.classList.toggle("active", faved);
+    btn.textContent = faved ? "★ 已收藏" : "☆ 收藏";
+  }
+
+  // 选集抽屉跟手上下拖拽（半屏上滑→全屏，全屏下滑→半屏，半屏下滑→关闭）
+  (() => {
+    let dragging = false;
+    let startY = 0;
+    let startH = 0;
+    let startAt = 0;
+    let lastDy = 0;
+
+    const onStart = (clientY, target) => {
+      if (!epSheetState.open) return;
+      if (target && target.closest && target.closest("button")) return;
+      dragging = true;
+      startY = clientY;
+      startH = epSheetPanel.getBoundingClientRect().height;
+      startAt = performance.now();
+      lastDy = 0;
+      epSheetPanel.classList.add("dragging");
+    };
+
+    const onMove = (clientY, ev) => {
+      if (!dragging) return;
+      const dy = clientY - startY;
+      lastDy = dy;
+      if (Math.abs(dy) > 4 && ev && ev.cancelable) ev.preventDefault();
+      const vh = window.innerHeight || 844;
+      const halfH = vh * 0.62;
+
+      if (!epSheetState.expanded && dy > 0) {
+        // 半屏向下拖：跟手下移准备关闭
+        epSheetPanel.style.height = `${halfH}px`;
+        epSheetPanel.style.transform = `translate3d(0, ${dy}px, 0)`;
+      } else {
+        // 半屏上拖或全屏下拖：实时拉伸抽屉高度
+        const nextH = Math.max(halfH * 0.6, Math.min(vh, startH - dy));
+        epSheetPanel.style.transform = "translate3d(0, 0, 0)";
+        epSheetPanel.style.height = `${nextH}px`;
+      }
+    };
+
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      epSheetPanel.classList.remove("dragging");
+      const dt = Math.max(16, performance.now() - startAt);
+      const vy = lastDy / dt; // px/ms
+
+      if (!epSheetState.expanded) {
+        if (lastDy < -55 || vy < -0.4) {
+          setEpSheetExpanded(true);
+        } else if (lastDy > 95 || vy > 0.55) {
+          closeEpisodeSheet();
+        } else {
+          setEpSheetExpanded(false);
+        }
+      } else {
+        if (lastDy > 260 || vy > 0.9) {
+          closeEpisodeSheet();
+        } else if (lastDy > 65 || vy > 0.35) {
+          setEpSheetExpanded(false);
+        } else {
+          setEpSheetExpanded(true);
+        }
+      }
+    };
+
+    epSheetDragZone.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      onStart(e.clientY, e.target);
+      try { epSheetDragZone.setPointerCapture(e.pointerId); } catch {}
+    });
+    epSheetDragZone.addEventListener("pointermove", (e) => onMove(e.clientY, e));
+    epSheetDragZone.addEventListener("pointerup", onEnd);
+    epSheetDragZone.addEventListener("pointercancel", onEnd);
+  })();
+
+  async function loadEpSheetRelated() {
+    const it = state.discover.items[state.discover.currentIdx];
+    const box = $("ep-sheet-series-list");
+    if (!it || !box) return;
+    if (epSheetState.relatedLoadedFor === it.seriesId) return;
+    epSheetState.relatedLoadedFor = it.seriesId;
+    box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">正在加载系列剧...</div>`;
+    try {
+      const rel = await invoke("get_related_series", { seriesId: it.seriesId });
+      const works = ((rel && rel.works) || []).concat((rel && rel.guess) || []).slice(0, 12);
+      if (!works.length) {
+        box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">暂无相关系列剧</div>`;
+        return;
+      }
+      box.innerHTML = works.map((w, i) => `
+        <article class="ep-sheet-series-card" data-sw="${i}">
+          <img class="ep-sheet-series-cover" data-cover="${esc(w.cover || "")}" alt="" />
+          <div class="ep-sheet-series-name">${esc(w.title || "")}</div>
+        </article>`).join("");
+      box.querySelectorAll(".ep-sheet-series-card").forEach((el) => {
+        el.addEventListener("click", () => {
+          const target = works[Number(el.dataset.sw)];
+          if (!target || !target.seriesId) return;
+          closeEpisodeSheet();
+          playSeriesFullscreen(target.seriesId, target.title, target.cover, 1, state.discover.returnTab || "discover");
+        });
+      });
+      hydrateCovers(box);
+    } catch {
+      box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">加载失败</div>`;
+    }
+  }
 
   function renderEpisodeSheet() {
     const it = state.discover.items[state.discover.currentIdx];
     const detail = state.discover.currentDetail;
+    const meta = (detail && detail.meta) || {};
     const eps = (detail && detail.episodes) || [];
-    $("ep-sheet-title").textContent = (it && it.title) || "选集";
-    $("ep-sheet-sub").textContent = eps.length ? `共 ${eps.length} 集 · 上下滑可直接切集` : "正在加载选集...";
+
+    $("ep-sheet-title").textContent = (meta.title || (it && it.title)) || "选集";
+    const seasonPrefix = meta.season ? `${meta.season} · ` : "";
+    $("ep-sheet-sub").textContent = eps.length ? `${seasonPrefix}全${eps.length}集` : "正在加载选集...";
+    syncEpSheetFavBtn();
+
+    const coverRaw = meta.cover || (it && it.cover) || "";
+    if (coverRaw) {
+      resolveCoverUrl(coverRaw).then((u) => {
+        if (u) $("ep-sheet-cover").src = u;
+      });
+    }
+
+    // 同步简介 Tab 内容
+    $("ep-sheet-tags").innerHTML = (meta.tags || (it && it.tags) || [])
+      .slice(0, 6)
+      .map((t) => `<span class="ep-sheet-tag">${esc(t)}</span>`)
+      .join("");
+    $("ep-sheet-intro-text").textContent = (meta.intro || "暂无剧情简介").trim();
 
     const chunksEl = $("ep-sheet-chunks");
     const gridEl = $("ep-sheet-grid");
     if (!eps.length) {
       chunksEl.innerHTML = "";
-      gridEl.innerHTML = `<div class="empty-tip" style="grid-column:1/-1">正在获取剧集目录...</div>`;
+      gridEl.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">正在获取剧集目录...</div>`;
       return;
     }
 
     const total = eps.length;
-    const chunkCount = Math.ceil(total / 50);
+    const chunkSize = 30;
+    const chunkCount = Math.ceil(total / chunkSize);
     if (epSheetState.chunkIdx >= chunkCount) epSheetState.chunkIdx = 0;
 
     chunksEl.innerHTML = Array.from({ length: chunkCount }, (_, i) => {
-      const a = i * 50 + 1;
-      const b = Math.min(total, (i + 1) * 50);
-      return `<button class="chip ${i === epSheetState.chunkIdx ? "active" : ""}" data-sc="${i}">${a}-${b}</button>`;
+      const a = i * chunkSize + 1;
+      const b = Math.min(total, (i + 1) * chunkSize);
+      return `<button class="ep-chunk-tab ${i === epSheetState.chunkIdx ? "active" : ""}" data-sc="${i}">${a}-${b}</button>`;
     }).join("");
-    chunksEl.querySelectorAll(".chip").forEach((b) => {
+    chunksEl.querySelectorAll(".ep-chunk-tab").forEach((b) => {
       b.addEventListener("click", () => {
         epSheetState.chunkIdx = Number(b.dataset.sc);
         renderEpisodeSheet();
       });
     });
 
-    const start = epSheetState.chunkIdx * 50;
-    const end = Math.min(total, start + 50);
+    const start = epSheetState.chunkIdx * chunkSize;
+    const end = Math.min(total, start + chunkSize);
     gridEl.innerHTML = eps.slice(start, end).map((ep, i) => {
       const realIdx = start + i;
       const label = ep.vidIndex || realIdx + 1;
-      return `<button class="ep-sheet-btn ${realIdx === state.discover.currentEpIndex ? "active" : ""}" data-si="${realIdx}">${label}</button>`;
+      const isCur = realIdx === state.discover.currentEpIndex;
+      const wave = isCur ? `<span class="ep-wave"><i></i><i></i><i></i></span>` : "";
+      return `<button class="ep-sheet-btn ${isCur ? "active" : ""}" data-si="${realIdx}">${wave}${label}</button>`;
     }).join("");
     gridEl.querySelectorAll(".ep-sheet-btn").forEach((b) => {
       b.addEventListener("click", async () => {
@@ -2854,10 +3066,23 @@
   async function openEpisodeSheet() {
     const it = state.discover.items[state.discover.currentIdx];
     if (!it) return;
+    clearTimeout(epSheetState.closeTimer);
     epSheetState.open = true;
-    epSheetState.chunkIdx = Math.floor((state.discover.currentEpIndex || 0) / 50);
-    $("episode-sheet").hidden = false;
+    epSheetState.expanded = false;
+    epSheetState.tab = "episodes";
+    epSheetState.chunkIdx = Math.floor((state.discover.currentEpIndex || 0) / 30);
+    $("ep-sheet-tabs").querySelectorAll(".ep-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.eptab === "episodes"));
+    $("ep-pane-episodes").hidden = false;
+    $("ep-pane-intro").hidden = true;
+    $("ep-pane-series").hidden = true;
+    epSheetPanel.classList.remove("expanded", "dragging");
+    epSheetPanel.style.height = "";
+    epSheetPanel.style.transform = "";
+    epSheetMask.hidden = false;
     renderEpisodeSheet();
+    requestAnimationFrame(() => {
+      epSheetMask.classList.add("open");
+    });
 
     if (!state.discover.currentDetail || state.discover.currentDetail.meta?.seriesId !== it.seriesId) {
       try {
