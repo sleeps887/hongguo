@@ -502,6 +502,8 @@
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + tab));
     const mainView = document.querySelector(".main-view");
     if (mainView) mainView.classList.toggle("feed-mode", tab === "discover");
+    const appShell = $("app");
+    if (appShell) appShell.classList.toggle("light-nav", tab === "browse" || tab === "library");
 
     if (prev === "discover" && tab !== "discover") {
       feedVideo.pause();
@@ -512,7 +514,10 @@
         feedVideo.play().catch(() => {});
       }
     }
-    if (tab === "browse" && state.browse.items.length === 0) loadBrowse(true);
+    if (tab === "browse") {
+      refreshTheaterResume();
+      if (state.browse.items.length === 0) loadBrowse(true);
+    }
     if (tab === "rank" && state.rank.items.length === 0) loadRank(true);
     if (tab === "library") loadLibrary();
   }
@@ -569,6 +574,8 @@
     $("feed-quality-label").textContent = qVal ? `${qVal}P` : (actualDef ? `${actualDef}P` : "智能");
     $("feed-rate-label").textContent = state.discover.rate === 1 ? "倍速" : `${state.discover.rate}x`;
     feedBtnDanmaku.classList.toggle("active", state.discover.danmakuEnabled);
+    const mobileDm = $("feed-btn-mobile-danmaku");
+    if (mobileDm) mobileDm.classList.toggle("active", state.discover.danmakuEnabled);
   }
 
   function clearDanmaku() {
@@ -693,12 +700,22 @@
           state.discover.stats.comment = Math.max(state.discover.stats.comment, page.total);
           refreshFeedStatsUI();
         }
+        const cTitle = $("comment-drawer-title");
+        if (cTitle) {
+          const totalC = page.total || state.discover.stats.comment || 0;
+          cTitle.textContent = totalC > 0 ? `${totalC}条评论` : "评论";
+        }
       } else {
         const rev = await invoke("get_series_reviews", {
           seriesId: state.comments.seriesId,
           cursor: state.comments.cursor,
         });
         page = rev;
+        const cTitle = $("comment-drawer-title");
+        if (cTitle) {
+          const totalR = rev.total || 0;
+          cTitle.textContent = totalR > 0 ? `${totalR}条剧评` : "剧评";
+        }
         if (rev.score) {
           sumEl.textContent = `红果评分 ${rev.score} 分 · ${fmtCount(rev.scoreCnt, "0")} 人点评`;
           sumEl.hidden = false;
@@ -723,10 +740,13 @@
               <div class="comment-text">${esc(c.text)}</div>
               <div class="comment-meta">
                 <span>${fmtTimeAgo(c.createTime)}</span>
-                <span>♥ ${fmtCount(c.diggCount, "0")}</span>
-                ${c.replyCount ? `<button type="button" class="reply-toggle-btn" data-cid="${esc(c.commentId || "")}" data-rcnt="${c.replyCount}">展开 ${c.replyCount} 条回复 ▾</button>` : ""}
+                <span>回复</span>
               </div>
-              ${c.replyCount ? `<div class="reply-box" hidden></div>` : ""}
+              ${c.replyCount ? `<button type="button" class="reply-toggle-btn" data-cid="${esc(c.commentId || "")}" data-rcnt="${c.replyCount}">展开${c.replyCount}条回复 ⌄</button><div class="reply-box" hidden></div>` : ""}
+            </div>
+            <div class="cmt-right-like">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+              <span>${fmtCount(c.diggCount, "")}</span>
             </div>
           </div>`).join("");
         hydrateCovers(listEl);
@@ -937,13 +957,34 @@
 
   bindSeekBar(feedProgressWrap, feedVideo, feedProgressFill, feedTime, feedSeekToast);
 
-  feedBtnDanmaku.addEventListener("click", () => {
+  function toggleDanmaku() {
     state.discover.danmakuEnabled = !state.discover.danmakuEnabled;
     localStorage.setItem("hg:danmaku", state.discover.danmakuEnabled ? "1" : "0");
     syncFeedLabels(0);
     if (!state.discover.danmakuEnabled) feedDanmakuLayer.innerHTML = "";
     toast(state.discover.danmakuEnabled ? "已开启弹幕" : "已关闭弹幕");
-  });
+  }
+
+  feedBtnDanmaku.addEventListener("click", toggleDanmaku);
+  const mobileDmBtn = $("feed-btn-mobile-danmaku");
+  if (mobileDmBtn) mobileDmBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleDanmaku(); });
+
+  const feedIntroExpand = $("feed-intro-expand");
+  if (feedIntroExpand) {
+    feedIntroExpand.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const txt = $("feed-intro-text");
+      const expanded = txt.classList.toggle("expanded");
+      feedIntroExpand.textContent = expanded ? "收起" : "展开";
+    });
+  }
+
+  const cmtInputBar = $("cmt-input-bar");
+  if (cmtInputBar) {
+    cmtInputBar.addEventListener("click", () => {
+      toast("当前支持浏览评论与展开回复");
+    });
+  }
   $("feed-sel-rate").addEventListener("change", (e) => {
     state.discover.rate = Number(e.target.value) || 1;
     localStorage.setItem("hg:rate", String(state.discover.rate));
@@ -1215,6 +1256,8 @@
       target.closest(".feed-top-bar") ||
       target.closest(".feed-rail") ||
       target.closest("#feed-btn-episodes") ||
+      target.closest("#feed-btn-mobile-danmaku") ||
+      target.closest("#feed-intro-row") ||
       target.closest(".feed-title-row") ||
       target.closest("#feed-sub") ||
       target.closest("#feed-mobile-full-bar")
@@ -1519,6 +1562,10 @@
     const epInfo = it.episodeCnt ? `全${it.episodeCnt}集` : "";
     $("feed-sub").textContent = [epInfo, it.heatText || ""].filter(Boolean).join(" · ");
     $("feed-tags").textContent = (it.tags || []).slice(0, 4).map((t) => `#${t}`).join("  ");
+    $("feed-intro-row").hidden = true;
+    $("feed-intro-text").textContent = "";
+    $("feed-intro-text").classList.remove("expanded");
+    $("feed-intro-expand").textContent = "展开";
     $("feed-btn-episodes").textContent = it.episodeCnt ? `选集 (${it.episodeCnt}) ›` : "选集 ›";
     const fullBarText = $("feed-mobile-full-text");
     if (fullBarText) {
@@ -1608,6 +1655,11 @@
             const totalCnt = eps.length || it.episodeCnt || 0;
             const epInfo = totalCnt ? `第${epNum}集 / 全${totalCnt}集` : `第${epNum}集`;
             $("feed-sub").textContent = [epInfo, it.heatText || ""].filter(Boolean).join(" · ");
+            const introStr = ((detail.meta && detail.meta.intro) || "").trim();
+            if (introStr) {
+              $("feed-intro-text").textContent = introStr;
+              $("feed-intro-row").hidden = false;
+            }
             state.discover.stats = {
               digg: ep ? ep.diggCount || 0 : 0,
               comment: (ep && ep.commentCount) || it.commentCount || 0,
@@ -2215,12 +2267,113 @@
     }
   }
 
-  // ---- 我的（历史 / 收藏） ----
+  // ---- 剧场（手机端 1:1 复刻原版红果「剧场」快捷导航 + 续播卡） ----
+  const theaterSearchBar = $("theater-search-bar");
+  if (theaterSearchBar) {
+    theaterSearchBar.addEventListener("click", () => {
+      switchTab("search");
+      setTimeout(() => $("search-input")?.focus(), 100);
+    });
+  }
+
+  const theaterCats = $("theater-cats");
+  if (theaterCats) {
+    theaterCats.addEventListener("click", (e) => {
+      const btn = e.target.closest(".theater-cat");
+      if (!btn) return;
+      theaterCats.querySelectorAll(".theater-cat").forEach((c) => c.classList.toggle("active", c === btn));
+      const cat = btn.dataset.tcat;
+      if (cat === "all") {
+        state.browse.filters = {};
+      } else if (cat === "short_play" || cat === "comic_play") {
+        state.browse.filters = { genre: cat };
+      } else if (cat === "hot") {
+        state.browse.filters = { sort: "hot_score" };
+      } else if (cat === "new") {
+        state.browse.filters = { sort: "latest" };
+      }
+      renderBrowsePanel();
+      loadBrowse(true);
+    });
+  }
+
+  const theaterShortcuts = $("theater-shortcuts");
+  if (theaterShortcuts) {
+    theaterShortcuts.addEventListener("click", (e) => {
+      const btn = e.target.closest(".theater-sc-btn");
+      if (!btn) return;
+      const sc = btn.dataset.sc;
+      if (sc === "filter") {
+        $("theater-filter-panel")?.classList.toggle("open");
+      } else if (sc === "rank") {
+        switchTab("rank");
+      } else if (sc === "new") {
+        state.browse.filters = { sort: "latest" };
+        loadBrowse(true);
+      } else if (sc === "collect") {
+        state.browse.filters = { sort: "hot_collect" };
+        loadBrowse(true);
+      }
+    });
+  }
+
+  async function refreshTheaterResume() {
+    const card = $("theater-resume-card");
+    if (!card) return;
+    try {
+      const hist = await invoke("list_history");
+      const latest = hist && hist[0];
+      if (!latest || !latest.seriesId) {
+        card.hidden = true;
+        return;
+      }
+      $("theater-resume-title").textContent = latest.title || "最近观看";
+      const epTxt = latest.totalEpisodes
+        ? `已看到${latest.episode || 1}/${latest.totalEpisodes}集`
+        : `已看到第${latest.episode || 1}集`;
+      $("theater-resume-sub").textContent = epTxt;
+      if (latest.cover) {
+        resolveCoverUrl(latest.cover).then((u) => {
+          if (u) $("theater-resume-cover").src = u;
+        });
+      }
+      $("theater-resume-btn").onclick = () => {
+        openSeries(latest.seriesId, latest.title, latest.cover, latest.episode || 1);
+      };
+      card.hidden = false;
+    } catch {
+      card.hidden = true;
+    }
+  }
+
+  // ---- 我的（历史 / 收藏 + 全部/已看完/未看完筛选） ----
+  let libSubFilter = "all";
+
+  const libSearchBtn = $("lib-btn-search");
+  if (libSearchBtn) {
+    libSearchBtn.addEventListener("click", () => {
+      switchTab("search");
+      setTimeout(() => $("search-input")?.focus(), 100);
+    });
+  }
+
+  const libSubFilters = $("lib-subfilters");
+  if (libSubFilters) {
+    libSubFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest(".lib-sub-chip");
+      if (!btn) return;
+      libSubFilter = btn.dataset.lf || "all";
+      libSubFilters.querySelectorAll(".lib-sub-chip").forEach((c) => c.classList.toggle("active", c === btn));
+      renderLibrary();
+    });
+  }
+
   $("library-tabs").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");
     if (!btn) return;
     state.library.mode = btn.dataset.lib;
     $("library-tabs").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === btn));
+    if (libSubFilters) libSubFilters.hidden = state.library.mode !== "history";
     renderLibrary();
   });
 
@@ -2238,7 +2391,13 @@
   function renderLibrary() {
     const grid = $("library-grid");
     if (state.library.mode === "history") {
-      renderCardGrid(grid, state.library.history, (it) => openSeries(it.seriesId, it.title, it.cover, it.episode || 1));
+      let list = state.library.history.slice();
+      if (libSubFilter === "done") {
+        list = list.filter((it) => it.totalEpisodes > 0 && (it.episode || 0) >= it.totalEpisodes);
+      } else if (libSubFilter === "watching") {
+        list = list.filter((it) => !it.totalEpisodes || (it.episode || 0) < it.totalEpisodes);
+      }
+      renderCardGrid(grid, list, (it) => openSeries(it.seriesId, it.title, it.cover, it.episode || 1));
     } else {
       renderCardGrid(grid, state.library.favorites, (it) => openSeries(it.seriesId, it.title, it.cover, 1));
     }

@@ -15,8 +15,8 @@
         <span class="brand-name">红果短剧</span>
       </div>
       <div class="nav-items">
-        <button class="nav-btn active" data-tab="discover">推荐</button>
-        <button class="nav-btn" data-tab="browse">片库</button>
+        <button class="nav-btn active" data-tab="discover">首页</button>
+        <button class="nav-btn" data-tab="browse">剧场</button>
         <button class="nav-btn" data-tab="rank">榜单</button>
         <button class="nav-btn" data-tab="search">搜索</button>
         <button class="nav-btn" data-tab="library">我的</button>
@@ -97,31 +97,43 @@
             </button>
           </div>
 
-          <!-- 评论区抽屉（点击评论图标按需懒加载） -->
+          <!-- 评论区抽屉（1:1 复刻原版红果白底圆角评论抽屉） -->
           <aside id="comment-drawer" class="comment-drawer" hidden>
             <div class="comment-drawer-head">
+              <button id="btn-close-comments" class="cmt-close-chevron" title="收起" aria-label="收起">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="comment-drawer-title" class="cmt-head-title">评论</div>
               <div class="chip-row compact" id="comment-tabs">
-                <button class="chip active" data-cmode="episode">本集评论</button>
-                <button class="chip" data-cmode="reviews">全剧点评</button>
+                <button class="chip active" data-cmode="episode">评论</button>
+                <button class="chip" data-cmode="reviews">剧评</button>
               </div>
-              <button id="btn-close-comments" class="feed-icon-btn" title="关闭">✕</button>
             </div>
             <div id="comment-summary" class="comment-summary" hidden></div>
             <div id="comment-list" class="comment-list"></div>
             <div class="comment-drawer-foot">
               <button id="btn-more-comments" class="load-more-btn" hidden>加载更多评论</button>
+              <div class="cmt-input-bar" id="cmt-input-bar">
+                <span class="cmt-input-fake">有趣评论千千万，不如你也来一条？</span>
+              </div>
             </div>
           </aside>
 
-          <!-- 左下角剧集信息浮层 -->
+          <!-- 左下角剧集信息浮层（1:1 复刻原版红果：弹幕方标 + 剧名› + 集数与简介展开） -->
           <div class="feed-info" id="feed-info">
+            <button id="feed-btn-mobile-danmaku" class="feed-dm-square active" title="开关弹幕">弹</button>
             <div class="feed-title-row">
               <span id="feed-title" class="feed-title">加载中...</span>
+              <span class="feed-title-chevron">›</span>
               <span id="feed-badge" class="feed-badge" hidden></span>
             </div>
             <div class="feed-sub-row">
               <span id="feed-sub" class="feed-sub"></span>
               <button id="feed-btn-episodes" class="feed-ep-pill">选集 ›</button>
+            </div>
+            <div id="feed-intro-row" class="feed-intro-row" hidden>
+              <span id="feed-intro-text" class="feed-intro-text"></span>
+              <button id="feed-intro-expand" class="feed-intro-expand">展开</button>
             </div>
             <div id="feed-tags" class="feed-tags"></div>
           </div>
@@ -197,12 +209,47 @@
         </div>
       </section>
 
-      <!-- 片库页（多维筛选） -->
-      <section id="page-browse" class="page">
-        <header class="page-header stack">
+      <!-- 剧场页（1:1 复刻原版红果「剧场」浅色瀑布流） -->
+      <section id="page-browse" class="page theater-page">
+        <div class="theater-top">
+          <button id="theater-search-bar" class="theater-search-bar" type="button">
+            <span class="theater-search-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+              <span>搜索热播短剧 / 漫剧 / 关键词</span>
+            </span>
+          </button>
+
+          <div class="theater-cat-row" id="theater-cats">
+            <button class="theater-cat active" data-tcat="all">找剧</button>
+            <button class="theater-cat" data-tcat="short_play">真人剧</button>
+            <button class="theater-cat" data-tcat="comic_play">漫剧</button>
+            <button class="theater-cat" data-tcat="hot">热播</button>
+            <button class="theater-cat" data-tcat="new">新剧</button>
+          </div>
+
+          <div class="theater-shortcuts" id="theater-shortcuts">
+            <button class="theater-sc-btn" data-sc="filter"><span class="sc-dot purple">筛</span><span>筛选</span></button>
+            <button class="theater-sc-btn" data-sc="rank"><span class="sc-dot orange">榜</span><span>排行榜</span></button>
+            <button class="theater-sc-btn" data-sc="new"><span class="sc-dot cyan">新</span><span>新剧</span></button>
+            <button class="theater-sc-btn" data-sc="collect"><span class="sc-dot gold">藏</span><span>高收藏</span></button>
+          </div>
+        </div>
+
+        <header class="page-header stack theater-filter-panel" id="theater-filter-panel">
           <div id="browse-filters" class="chip-row"></div>
         </header>
-        <div id="browse-grid" class="card-grid"></div>
+
+        <!-- 最近观看「继续播放」快捷卡（有历史时自动显示） -->
+        <div id="theater-resume-card" class="theater-resume-card" hidden>
+          <img id="theater-resume-cover" class="theater-resume-cover" alt="" />
+          <div class="theater-resume-info">
+            <div id="theater-resume-title" class="theater-resume-title"></div>
+            <div id="theater-resume-sub" class="theater-resume-sub"></div>
+          </div>
+          <button id="theater-resume-btn" class="theater-resume-btn" type="button">▶ 继续播放</button>
+        </div>
+
+        <div id="browse-grid" class="card-grid theater-grid"></div>
         <div class="load-more-wrap">
           <button id="btn-more-browse" class="load-more-btn" hidden>加载更多</button>
         </div>
@@ -254,10 +301,18 @@
         <div class="library-sheet">
           <header class="page-header library-sheet-head">
             <div class="chip-row" id="library-tabs">
-              <button class="chip active" data-lib="history">观看历史</button>
-              <button class="chip" data-lib="favorites">我的收藏</button>
+              <button class="chip active" data-lib="history">历史</button>
+              <button class="chip" data-lib="favorites">收藏</button>
             </div>
+            <button id="lib-btn-search" class="lib-search-btn" title="搜索" aria-label="搜索">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            </button>
           </header>
+          <div class="lib-subfilters" id="lib-subfilters">
+            <button class="lib-sub-chip active" data-lf="all">全部</button>
+            <button class="lib-sub-chip" data-lf="done">已看完</button>
+            <button class="lib-sub-chip" data-lf="watching">未看完</button>
+          </div>
           <div id="library-grid" class="card-grid library-grid"></div>
         </div>
       </section>

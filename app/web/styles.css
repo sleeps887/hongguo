@@ -3206,3 +3206,627 @@ html, body {
     height: 0;
   }
 }
+
+/* ==========================================================================
+   1:1 复刻原版红果 App 视觉（评论白底抽屉 / 弹幕方标与简介展开 / 剧场浅白瀑布流 / 我的纯白片单）
+   ========================================================================== */
+
+/* 1. 追剧大屏左下角「弹」方标 + 剧名› + 简介展开行 */
+.feed-dm-square {
+  display: none;
+}
+
+.feed-title-chevron {
+  font-size: 18px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1;
+}
+
+.feed-intro-row {
+  margin-top: 5px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.feed-intro-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.feed-intro-text.expanded {
+  -webkit-line-clamp: 5;
+}
+
+.feed-intro-expand {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .feed-dm-square {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: none;
+    background: rgba(20, 22, 26, 0.65);
+    backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.95);
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .feed-dm-square:not(.active) {
+    color: rgba(255, 255, 255, 0.48);
+  }
+
+  .feed-dm-square:not(.active)::after {
+    content: "";
+    position: absolute;
+    width: 22px;
+    height: 1.8px;
+    background: rgba(255, 255, 255, 0.72);
+    transform: rotate(-45deg);
+    border-radius: 2px;
+  }
+
+  /* 手机端底栏在浅色页面自动切为纯白底黑字（对标原版红果「剧场」「我的」） */
+  .app-shell.light-nav .nav-bar {
+    background: #ffffff;
+    border-top: 1px solid #eceef2;
+  }
+
+  .app-shell.light-nav .nav-btn {
+    color: #8c93a0;
+  }
+
+  .app-shell.light-nav .nav-btn.active {
+    color: #16181d;
+    font-weight: 700;
+  }
+
+  /* 2. 手机端评论区抽屉：1:1 复刻图 1 纯白圆角抽屉 */
+  .comment-drawer {
+    background: #ffffff;
+    color: #16181d;
+    border-top: none;
+    border-radius: 18px 18px 0 0;
+    height: 64vh;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.28);
+  }
+
+  .comment-drawer-head {
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid #f0f2f5;
+    display: grid;
+    grid-template-columns: 36px 1fr auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cmt-close-chevron {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #16181d;
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .cmt-close-chevron svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .cmt-head-title {
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: #16181d;
+  }
+
+  #comment-tabs .chip {
+    background: #f3f4f6;
+    border: none;
+    color: #6b7280;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  #comment-tabs .chip.active {
+    background: #16181d;
+    color: #ffffff;
+  }
+
+  .comment-summary {
+    background: #f8fafc;
+    color: #4b5563;
+    border-bottom: 1px solid #f0f2f5;
+  }
+
+  .comment-item {
+    border-bottom: 1px solid #f3f4f6;
+    padding: 12px 2px;
+  }
+
+  .comment-avatar {
+    width: 34px;
+    height: 34px;
+    background: #e5e7eb;
+  }
+
+  .comment-user {
+    color: #8c93a0;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .comment-text {
+    color: #16181d;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .comment-meta {
+    color: #9ca3af;
+    font-size: 12px;
+  }
+
+  .cmt-right-like {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    color: #8c93a0;
+    font-size: 11.5px;
+    flex-shrink: 0;
+    padding-left: 8px;
+    padding-top: 2px;
+  }
+
+  .cmt-right-like svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .reply-toggle-btn {
+    color: #6b7280;
+    font-size: 12px;
+    font-weight: 500;
+    margin-top: 4px;
+  }
+
+  .reply-toggle-btn::before {
+    content: "";
+    display: inline-block;
+    width: 18px;
+    height: 1px;
+    background: #d1d5db;
+    margin-right: 6px;
+  }
+
+  .reply-box {
+    background: #f7f8fa;
+    border-left: 2px solid #e5e7eb;
+  }
+
+  .reply-user {
+    color: #8c93a0;
+  }
+
+  .reply-to {
+    color: #2563eb;
+  }
+
+  .reply-text {
+    color: #1f2937;
+  }
+
+  .reply-meta {
+    color: #9ca3af;
+  }
+
+  .reply-more-btn {
+    color: #4b5563;
+  }
+
+  .reply-collapse-btn {
+    color: #9ca3af;
+  }
+
+  .comment-drawer-foot {
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 14px calc(10px + var(--safe-bottom));
+    background: #ffffff;
+    border-top: 1px solid #f0f2f5;
+  }
+
+  .cmt-input-bar {
+    width: 100%;
+    height: 36px;
+    border-radius: 999px;
+    background: #f3f4f6;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    cursor: pointer;
+  }
+
+  .cmt-input-fake {
+    font-size: 13px;
+    color: #9ca3af;
+  }
+
+  /* 3. 手机端「剧场」页（1:1 复刻图 3 & 图 4 浅白薄荷渐变瀑布流） */
+  #page-browse.active {
+    margin: calc(-8px - var(--safe-top)) -12px -16px;
+    padding: calc(10px + var(--safe-top)) 12px 24px;
+    min-height: 100%;
+    background: linear-gradient(180deg, #e7f9f5 0%, #f5f6f8 18%, #f5f6f8 100%);
+    color: #16181d;
+  }
+
+  .theater-top {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .theater-search-bar {
+    appearance: none;
+    border: none;
+    width: 100%;
+    height: 40px;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #9ca3af;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .theater-search-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .theater-search-left svg {
+    width: 16px;
+    height: 16px;
+    color: #6b7280;
+  }
+
+  .theater-cat-row {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    overflow-x: auto;
+    padding: 2px 2px 0;
+  }
+
+  .theater-cat {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #6b7280;
+    font-size: 15px;
+    font-weight: 500;
+    padding: 2px 0;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .theater-cat.active {
+    color: #16181d;
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .theater-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .theater-sc-btn {
+    appearance: none;
+    border: none;
+    background: #ffffff;
+    border-radius: 10px;
+    height: 36px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1f2937;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+    cursor: pointer;
+  }
+
+  .sc-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sc-dot.purple { background: #8b5cf6; }
+  .sc-dot.orange { background: #f97316; }
+  .sc-dot.cyan { background: #06b6d4; }
+  .sc-dot.gold { background: #f59e0b; }
+
+  .theater-filter-panel {
+    display: none;
+    position: static;
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 10px;
+    margin-bottom: 12px;
+    backdrop-filter: none;
+  }
+
+  .theater-filter-panel.open {
+    display: flex;
+  }
+
+  .theater-filter-panel .chip {
+    background: #f3f4f6;
+    border: none;
+    color: #4b5563;
+  }
+
+  .theater-filter-panel .chip.active {
+    background: #fff3e8;
+    color: #f97316;
+    font-weight: 600;
+  }
+
+  .theater-resume-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  }
+
+  .theater-resume-cover {
+    width: 40px;
+    height: 52px;
+    border-radius: 6px;
+    object-fit: cover;
+    background: #e5e7eb;
+    flex-shrink: 0;
+  }
+
+  .theater-resume-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .theater-resume-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #16181d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .theater-resume-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: #8c93a0;
+  }
+
+  .theater-resume-btn {
+    appearance: none;
+    border: none;
+    background: #fff3e8;
+    color: #f97316;
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .theater-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .theater-grid .drama-card {
+    background: #ffffff;
+    border: none;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  }
+
+  .theater-grid .card-meta {
+    padding: 8px 10px 10px;
+  }
+
+  .theater-grid .card-title {
+    color: #16181d;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .theater-grid .card-sub {
+    color: #8c93a0;
+    font-size: 11.5px;
+  }
+
+  /* 4. 手机端「我的」页（1:1 复刻图 5 深蓝沉浸头 + 纯白圆角片单） */
+  #page-library.active {
+    background: #ffffff;
+  }
+
+  .library-sheet {
+    margin-top: -16px;
+    border-radius: 20px 20px 0 0;
+    background: #ffffff;
+    color: #16181d;
+    padding: 12px 12px 24px;
+    min-height: 70vh;
+  }
+
+  .library-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .library-sheet-head .chip {
+    color: #8c93a0;
+  }
+
+  .library-sheet-head .chip.active {
+    color: #16181d;
+    font-weight: 800;
+  }
+
+  .lib-search-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #4b5563;
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .lib-search-btn svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .lib-subfilters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .lib-sub-chip {
+    appearance: none;
+    border: none;
+    background: #f5f6f8;
+    color: #6b7280;
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .lib-sub-chip.active {
+    background: #fff3e8;
+    color: #f97316;
+    font-weight: 700;
+  }
+
+  .library-grid .card-title {
+    color: #16181d;
+    font-weight: 600;
+  }
+
+  .library-grid .card-sub {
+    color: #8c93a0;
+  }
+}
+
+/* 桌面端隐藏手机专属剧场顶栏，保持原有简洁多维筛选 */
+@media (min-width: 768px) {
+  .theater-top,
+  .theater-resume-card,
+  .lib-search-btn,
+  .lib-subfilters,
+  .cmt-input-bar {
+    display: none !important;
+  }
+  .cmt-close-chevron {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #e5e7eb;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+  }
+  .cmt-close-chevron svg {
+    width: 18px;
+    height: 18px;
+  }
+  .cmt-head-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f3f5f8;
+  }
+  .cmt-right-like {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    color: #9aa3b2;
+    font-size: 11px;
+    flex-shrink: 0;
+    padding-left: 8px;
+  }
+  .cmt-right-like svg {
+    width: 15px;
+    height: 15px;
+  }
+}
