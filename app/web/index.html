@@ -718,11 +718,12 @@
         </div>
 
         <div id="login-pane-qr" class="login-pane">
-          <div class="qr-box">
+          <div class="qr-box" id="qr-box" title="长按跳转到红果 App 授权登录">
             <img id="qr-img" class="qr-img" alt="扫码登录二维码" hidden />
             <div id="qr-placeholder" class="qr-placeholder">正在生成二维码...</div>
           </div>
-          <div id="qr-status-text" class="login-tip">请打开手机「红果免费短剧」App 扫一扫</div>
+          <div id="qr-status-text" class="login-tip">长按二维码或点下方按钮直接跳转「红果免费短剧」授权登录</div>
+          <button id="btn-jump-qr-app" class="primary-btn full" hidden>一键跳转红果 App 授权登录</button>
           <button id="btn-refresh-qr" class="ghost-btn">刷新二维码</button>
         </div>
 

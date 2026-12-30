@@ -368,17 +368,52 @@
     toast(msg);
   }
 
+  let qrIndexUrl = "";
+
+  async function jumpToHongguoAuth() {
+    if (!qrIndexUrl) {
+      toast("请等待二维码生成完成");
+      return;
+    }
+    const encoded = encodeURIComponent(qrIndexUrl);
+    // 优先尝试拉起官方红果短剧 App（dragon8662 / snssdk8662），同时回落打开官方扫码确认链接（Universal Link）
+    const deepLink = `snssdk8662://webview?url=${encoded}`;
+    toast("正在跳转「红果免费短剧」确认登录...");
+    try {
+      const ok = await invoke("open_external_url", { url: deepLink });
+      if (!ok) {
+        await invoke("open_external_url", { url: qrIndexUrl });
+      } else {
+        // 若未安装或 scheme 未拦截，1.2 秒后回落打开 HTTPS 授权链接
+        setTimeout(() => {
+          if (!$("login-modal").hidden && document.visibilityState === "visible") {
+            invoke("open_external_url", { url: qrIndexUrl }).catch(() => {
+              window.location.href = qrIndexUrl;
+            });
+          }
+        }, 1200);
+      }
+    } catch {
+      window.location.href = qrIndexUrl;
+    }
+  }
+
   async function startQrFlow() {
     stopQrPoll();
+    qrIndexUrl = "";
     $("qr-img").hidden = true;
     $("qr-placeholder").hidden = false;
     $("qr-placeholder").textContent = "正在生成二维码...";
-    $("qr-status-text").textContent = "请打开手机「红果免费短剧」App 扫一扫";
+    $("btn-jump-qr-app").hidden = true;
+    $("qr-status-text").textContent = "长按二维码或点下方按钮直接跳转「红果免费短剧」授权登录";
     try {
-      const dataUrl = await invoke("qr_login_start");
+      const startRes = await invoke("qr_login_start");
+      const dataUrl = typeof startRes === "string" ? startRes : (startRes && startRes.qrcode) || "";
+      qrIndexUrl = typeof startRes === "object" && startRes ? (startRes.indexUrl || "") : "";
       $("qr-img").src = dataUrl;
       $("qr-img").hidden = false;
       $("qr-placeholder").hidden = true;
+      $("btn-jump-qr-app").hidden = !qrIndexUrl;
       qrPollTimer = setInterval(async () => {
         if ($("login-modal").hidden) { stopQrPoll(); return; }
         try {
@@ -387,7 +422,9 @@
             $("qr-status-text").textContent = "已扫码，请在手机上点击确认登录";
           } else if (res.status === "rotated" && res.qrcode) {
             $("qr-img").src = res.qrcode;
-            $("qr-status-text").textContent = "二维码已自动刷新，请重新扫码";
+            if (res.indexUrl) qrIndexUrl = res.indexUrl;
+            $("btn-jump-qr-app").hidden = !qrIndexUrl;
+            $("qr-status-text").textContent = "二维码已自动刷新，请重新长按或扫码";
           } else if (res.status === "expired" || res.status === "cancelled") {
             stopQrPoll();
             $("qr-status-text").textContent = res.status === "cancelled" ? "已取消，请点击刷新重试" : "二维码已过期，请点击刷新";
@@ -401,6 +438,32 @@
       $("qr-status-text").textContent = String(err);
     }
   }
+
+  $("btn-jump-qr-app").addEventListener("click", jumpToHongguoAuth);
+
+  // 长按二维码 380ms 直接跳转官方红果 App 授权登录（免截图扫码）
+  (() => {
+    const qrBox = $("qr-box");
+    if (!qrBox) return;
+    let t = null;
+    const clear = () => { clearTimeout(t); t = null; };
+    qrBox.addEventListener("pointerdown", () => {
+      if (!qrIndexUrl) return;
+      clear();
+      t = setTimeout(() => {
+        t = null;
+        jumpToHongguoAuth();
+      }, 380);
+    });
+    qrBox.addEventListener("pointerup", clear);
+    qrBox.addEventListener("pointercancel", clear);
+    qrBox.addEventListener("pointerleave", clear);
+    qrBox.addEventListener("contextmenu", (e) => {
+      if (!qrIndexUrl) return;
+      e.preventDefault();
+      jumpToHongguoAuth();
+    });
+  })();
 
   $("btn-open-login").addEventListener("click", () => {
     $("login-modal").hidden = false;
@@ -3871,7 +3934,8 @@
             el.addEventListener("click", () => {
               const target = works[Number(el.dataset.widx)];
               if (!target || target.seriesId === ddState.seriesId) return;
-              openDramaDetail(target.seriesId, target.title, target.cover, 1);
+              closeDramaDetail(false);
+              openSeries(target.seriesId, target.title, target.cover, 1);
             });
           });
           hydrateCovers(relRail);
@@ -3893,7 +3957,8 @@
             el.addEventListener("click", () => {
               const target = guess[Number(el.dataset.gidx)];
               if (!target) return;
-              openDramaDetail(target.seriesId, target.title, target.cover, 1);
+              closeDramaDetail(false);
+              openSeries(target.seriesId, target.title, target.cover, 1);
             });
           });
           hydrateCovers(guessGrid);

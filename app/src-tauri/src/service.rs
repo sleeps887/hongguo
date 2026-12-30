@@ -140,9 +140,17 @@ pub struct AccountStatusDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct QrStartDto {
+    pub qrcode: String,
+    pub index_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QrPollDto {
     pub status: String,
     pub qrcode: Option<String>,
+    pub index_url: Option<String>,
     pub account: Option<AccountStatusDto>,
 }
 
@@ -310,13 +318,17 @@ pub async fn logout_account() -> AccountStatusDto {
     status_from_stored(None)
 }
 
-pub async fn qr_login_start() -> Result<String, String> {
+pub async fn qr_login_start() -> Result<QrStartDto, String> {
     let (attempt, image) = qr::Attempt::start(&ProxyConfig::default())
         .await
         .map_err(|e| format!("获取二维码失败: {e}"))?;
+    let index_url = attempt.index_url().to_string();
     let slot = QR_ATTEMPT.get_or_init(|| tokio::sync::Mutex::new(None));
     *slot.lock().await = Some(attempt);
-    Ok(image)
+    Ok(QrStartDto {
+        qrcode: image,
+        index_url,
+    })
 }
 
 pub async fn qr_login_poll() -> Result<QrPollDto, String> {
@@ -326,6 +338,7 @@ pub async fn qr_login_poll() -> Result<QrPollDto, String> {
         return Ok(QrPollDto {
             status: "expired".into(),
             qrcode: None,
+            index_url: None,
             account: None,
         });
     };
@@ -337,11 +350,13 @@ pub async fn qr_login_poll() -> Result<QrPollDto, String> {
         qr::Status::Waiting => Ok(QrPollDto {
             status: "waiting".into(),
             qrcode: None,
+            index_url: None,
             account: None,
         }),
         qr::Status::Scanned => Ok(QrPollDto {
             status: "scanned".into(),
             qrcode: None,
+            index_url: None,
             account: None,
         }),
         qr::Status::Cancelled => {
@@ -349,6 +364,7 @@ pub async fn qr_login_poll() -> Result<QrPollDto, String> {
             Ok(QrPollDto {
                 status: "cancelled".into(),
                 qrcode: None,
+                index_url: None,
                 account: None,
             })
         }
@@ -357,12 +373,14 @@ pub async fn qr_login_poll() -> Result<QrPollDto, String> {
             Ok(QrPollDto {
                 status: "expired".into(),
                 qrcode: None,
+                index_url: None,
                 account: None,
             })
         }
         qr::Status::Rotated(img) => Ok(QrPollDto {
             status: "rotated".into(),
             qrcode: Some(img),
+            index_url: Some(attempt.index_url().to_string()),
             account: None,
         }),
         qr::Status::Confirmed { user, cookies } => {
@@ -372,6 +390,7 @@ pub async fn qr_login_poll() -> Result<QrPollDto, String> {
             Ok(QrPollDto {
                 status: "confirmed".into(),
                 qrcode: None,
+                index_url: None,
                 account: Some(acc),
             })
         }

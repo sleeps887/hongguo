@@ -176,6 +176,10 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :UIStatusBarStyle UIStatusBarStyleLightContent" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST" || \
           /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" "$PLIST" || true
+          for sc in snssdk8662 dragon8662 snssdk1128 hongguoduanju; do
+            /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes: string $sc" "$PLIST" || true
+          done
       - name: Build Unsigned iOS IPA (TrollStore / AltStore / Sideloadly Ready)
         working-directory: app
         run: |

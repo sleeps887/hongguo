@@ -9,7 +9,8 @@ use hongguo_api::discover::{BrowseFilters, FeedPage};
 use hongguo_api::rank::RankPage;
 use hongguo_api::search::SearchPage;
 use service::{
-    AccountStatusDto, BrowseDto, PreparedStreamDto, QrPollDto, SeriesDetailDto, SmsLoginResultDto,
+    AccountStatusDto, BrowseDto, PreparedStreamDto, QrPollDto, QrStartDto, SeriesDetailDto,
+    SmsLoginResultDto,
 };
 use storage::{FavoriteItem, HistoryItem};
 use tauri::Manager;
@@ -49,8 +50,53 @@ async fn logout_account() -> AccountStatusDto {
 }
 
 #[tauri::command]
-async fn qr_login_start() -> Result<String, String> {
+async fn qr_login_start() -> Result<QrStartDto, String> {
     service::qr_login_start().await
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<bool, String> {
+    let target = url.trim().to_string();
+    if target.is_empty() {
+        return Ok(false);
+    }
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::runtime::AnyObject;
+        use std::ffi::CString;
+        unsafe {
+            let cstr = CString::new(target.as_str()).map_err(|e| e.to_string())?;
+            let ns_string_cls = objc2::class!(NSString);
+            let ns_str: *mut AnyObject =
+                objc2::msg_send![ns_string_cls, stringWithUTF8String: cstr.as_ptr()];
+            let ns_url_cls = objc2::class!(NSURL);
+            let ns_url: *mut AnyObject = objc2::msg_send![ns_url_cls, URLWithString: ns_str];
+            if ns_url.is_null() {
+                return Ok(false);
+            }
+            let app_cls = objc2::class!(UIApplication);
+            let shared: *mut AnyObject = objc2::msg_send![app_cls, sharedApplication];
+            if !shared.is_null() {
+                let empty_dict_cls = objc2::class!(NSDictionary);
+                let opts: *mut AnyObject = objc2::msg_send![empty_dict_cls, dictionary];
+                let nil: *mut AnyObject = std::ptr::null_mut();
+                let _: () = objc2::msg_send![shared, openURL: ns_url, options: opts, completionHandler: nil];
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &target])
+            .spawn();
+        return Ok(true);
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "windows")))]
+    {
+        Ok(false)
+    }
 }
 
 #[tauri::command]
@@ -255,6 +301,7 @@ pub fn run() {
             logout_account,
             qr_login_start,
             qr_login_poll,
+            open_external_url,
             sms_send_code,
             sms_login,
             sms_mfa_poll,

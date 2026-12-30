@@ -37,6 +37,7 @@ pub struct Attempt {
     client: Client,
     cookies: Arc<Jar>,
     token: String,
+    index_url: String,
     expires: Instant,
 }
 
@@ -71,6 +72,7 @@ impl Attempt {
                 .map_err(|_| failure("Cannot initialize QR login"))?,
             cookies,
             token: String::new(),
+            index_url: String::new(),
             expires: Instant::now(),
         };
         let data = attempt
@@ -136,7 +138,16 @@ impl Attempt {
         }
         self.expires = Instant::now() + lifetime;
         self.token = token.to_owned();
+        self.index_url = data
+            .get("qrcode_index_url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         Some(format!("data:image/png;base64,{png}"))
+    }
+
+    pub fn index_url(&self) -> &str {
+        &self.index_url
     }
 
     async fn complete(&mut self, data: &Value) -> AppResult<Status> {
