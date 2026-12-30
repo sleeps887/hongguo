@@ -3652,6 +3652,11 @@ html, body {
   padding: 0;
   cursor: pointer;
   flex-shrink: 0;
+  pointer-events: auto;
+}
+
+#feed-sub {
+  pointer-events: auto;
 }
 
 @media (max-width: 767px) {
@@ -3671,6 +3676,7 @@ html, body {
     margin-bottom: 8px;
     cursor: pointer;
     position: relative;
+    pointer-events: auto;
   }
 
   .feed-dm-square:not(.active) {

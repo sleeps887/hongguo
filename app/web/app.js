@@ -2949,14 +2949,34 @@
       }
     };
 
+    let activePid = null;
+    let captured = false;
+
     epSheetDragZone.addEventListener("pointerdown", (e) => {
       if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      if (e.target && e.target.closest && e.target.closest("button, #ep-sheet-tabs")) return;
+      activePid = e.pointerId;
+      captured = false;
       onStart(e.clientY, e.target);
-      try { epSheetDragZone.setPointerCapture(e.pointerId); } catch {}
     });
-    epSheetDragZone.addEventListener("pointermove", (e) => onMove(e.clientY, e));
-    epSheetDragZone.addEventListener("pointerup", onEnd);
-    epSheetDragZone.addEventListener("pointercancel", onEnd);
+    epSheetDragZone.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      if (!captured && activePid !== null && Math.abs(e.clientY - startY) > 6) {
+        captured = true;
+        try { epSheetDragZone.setPointerCapture(activePid); } catch {}
+      }
+      onMove(e.clientY, e);
+    });
+    epSheetDragZone.addEventListener("pointerup", () => {
+      activePid = null;
+      captured = false;
+      onEnd();
+    });
+    epSheetDragZone.addEventListener("pointercancel", () => {
+      activePid = null;
+      captured = false;
+      onEnd();
+    });
   })();
 
   function renderEpRecGrid(container, list) {
