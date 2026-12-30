@@ -231,11 +231,10 @@ pub fn run() {
                         let _: () = objc2::msg_send![webview, setOpaque: true];
                         let scroll_view: *mut AnyObject = objc2::msg_send![webview, scrollView];
                         if !scroll_view.is_null() {
-                            // UIScrollViewContentInsetAdjustmentNever = 2
+                            // UIScrollViewContentInsetAdjustmentNever = 2（消除 93pt 底部黑条，保持 scrollEnabled=true 不干扰手势分发）
                             let _: () = objc2::msg_send![scroll_view, setContentInsetAdjustmentBehavior: 2isize];
                             let _: () = objc2::msg_send![scroll_view, setAutomaticallyAdjustsScrollIndicatorInsets: false];
                             let _: () = objc2::msg_send![scroll_view, setBounces: false];
-                            let _: () = objc2::msg_send![scroll_view, setScrollEnabled: false];
                         }
                     }
                     let vc = wv.view_controller() as *mut AnyObject;

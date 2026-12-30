@@ -1392,39 +1392,41 @@
     openCurrentFeedDetail();
   });
 
-  // 触屏 & 鼠标长按 420ms 弹出菜单（移动 >10px 立即取消，不与上下滑冲突）
+  // 触屏 & 鼠标长按 420ms 弹出菜单（移动 >10px 立即取消；与上下滑共用同一取消开关，不抢手势）
+  let feedLpTimer = null;
+  function cancelFeedLongPress() {
+    clearTimeout(feedLpTimer);
+    feedLpTimer = null;
+  }
+
   (() => {
-    let lpTimer = null;
     let sx = 0;
     let sy = 0;
 
-    const cancelLp = () => {
-      clearTimeout(lpTimer);
-      lpTimer = null;
-    };
-
     feedStage.addEventListener("pointerdown", (e) => {
-      if (state.tab !== "discover" || state.player.open || lpOpen) return;
+      if (state.tab !== "discover" || state.player.open || lpOpen || dlOpen || ddState.open || epSheetState.open) return;
       if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
       if (isInteractiveControl(e.target) || e.target?.closest?.("#feed-btn-exit-clean")) return;
       sx = e.clientX;
       sy = e.clientY;
-      cancelLp();
-      lpTimer = setTimeout(() => {
-        lpTimer = null;
+      cancelFeedLongPress();
+      feedLpTimer = setTimeout(() => {
+        feedLpTimer = null;
+        if (dragActive && Math.abs(dragCurY) > 6) return;
+        dragActive = false;
         suppressNextVideoClick = true;
         setTimeout(() => { suppressNextVideoClick = false; }, 450);
         openLongPressSheet();
       }, 420);
-    });
+    }, { passive: true });
 
     feedStage.addEventListener("pointermove", (e) => {
-      if (!lpTimer) return;
-      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelLp();
-    });
+      if (!feedLpTimer) return;
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelFeedLongPress();
+    }, { passive: true });
 
-    feedStage.addEventListener("pointerup", cancelLp);
-    feedStage.addEventListener("pointercancel", cancelLp);
+    feedStage.addEventListener("pointerup", cancelFeedLongPress, { passive: true });
+    feedStage.addEventListener("pointercancel", cancelFeedLongPress, { passive: true });
     feedStage.addEventListener("contextmenu", (e) => {
       if (isInteractiveControl(e.target)) return;
       e.preventDefault();
@@ -1493,7 +1495,8 @@
       return t >= 0 && t < eps.length;
     }
     if (delta < 0) return state.discover.currentIdx > 0;
-    return state.discover.currentIdx + 1 < state.discover.items.length || state.discover.hasMore;
+    // 推荐流永远允许向下刷（到达队列末尾时 stepFeed 会自动无限续拉）
+    return state.discover.items.length > 0;
   }
 
   function commitSlideStep(delta) {
@@ -1568,7 +1571,15 @@
   }
 
   feedStage.addEventListener("touchstart", (e) => {
-    if (state.tab !== "discover" || state.player.open || feedAnimating) return;
+    if (state.tab !== "discover" || state.player.open || lpOpen || dlOpen || ddState.open || epSheetState.open) return;
+    if (feedAnimating) {
+      // 兜底防止上次动画未完成导致卡死
+      clearTimeout(feedAnimTimer);
+      feedAnimTimer = null;
+      feedTrack.classList.remove("animating");
+      feedTrack.style.transform = "translate3d(0, 0, 0)";
+      feedAnimating = false;
+    }
     if (!e.touches || e.touches.length !== 1) return;
     if (isInteractiveControl(e.target)) return;
     dragActive = true;
@@ -1590,7 +1601,8 @@
       dragLockedAxis = Math.abs(dyRaw) >= Math.abs(dxRaw) ? "y" : "x";
     }
     if (dragLockedAxis !== "y") return;
-    e.preventDefault();
+    cancelFeedLongPress();
+    if (e.cancelable) e.preventDefault();
 
     const dir = dyRaw < 0 ? 1 : -1;
     // 边界橡皮筋阻尼，其余 1:1 紧跟手指
