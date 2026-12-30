@@ -2848,7 +2848,7 @@
     $("ep-pane-episodes").hidden = epSheetState.tab !== "episodes";
     $("ep-pane-intro").hidden = epSheetState.tab !== "intro";
     $("ep-pane-series").hidden = epSheetState.tab !== "series";
-    if (epSheetState.tab === "series") loadEpSheetRelated();
+    if (epSheetState.tab === "series" || epSheetState.tab === "intro") loadEpSheetRelated();
   });
 
   $("ep-sheet-btn-fav").addEventListener("click", async () => {
@@ -2959,36 +2959,135 @@
     epSheetDragZone.addEventListener("pointercancel", onEnd);
   })();
 
+  function renderEpRecGrid(container, list) {
+    if (!container) return;
+    if (!list || !list.length) {
+      container.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#9ca3af">暂无推荐</div>`;
+      return;
+    }
+    container.innerHTML = list.slice(0, 12).map((g, i) => `
+      <article class="ep-rec-card" data-ri="${i}">
+        <div class="ep-rec-cover-wrap">
+          <img data-cover="${esc(g.cover || "")}" alt="" />
+          ${g.heatText || g.tag ? `<span class="ep-rec-heat">${esc(g.heatText || g.tag)}</span>` : ""}
+        </div>
+        <div class="ep-rec-title">${esc(g.title || "")}</div>
+        <div class="ep-rec-sub">${esc(g.sub || (g.tags && g.tags.slice(0, 2).join(" · ")) || g.tag || "热播短剧")}</div>
+      </article>`).join("");
+    container.querySelectorAll(".ep-rec-card").forEach((el) => {
+      el.addEventListener("click", () => {
+        const target = list[Number(el.dataset.ri)];
+        if (!target || !target.seriesId) return;
+        closeEpisodeSheet();
+        playSeriesFullscreen(target.seriesId, target.title, target.cover, 1, state.discover.returnTab || "discover");
+      });
+    });
+    hydrateCovers(container);
+  }
+
   async function loadEpSheetRelated() {
     const it = state.discover.items[state.discover.currentIdx];
-    const box = $("ep-sheet-series-list");
-    if (!it || !box) return;
+    const seasonBox = $("ep-sheet-seasons");
+    const introRecGrid = $("ep-intro-rec-grid");
+    const seriesRecGrid = $("ep-series-rec-grid");
+    if (!it || !seasonBox) return;
     if (epSheetState.relatedLoadedFor === it.seriesId) return;
     epSheetState.relatedLoadedFor = it.seriesId;
-    box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">正在加载系列剧...</div>`;
+
+    seasonBox.innerHTML = `<div class="empty-tip" style="color:#9ca3af;padding:12px 0">正在加载系列剧...</div>`;
+    if (introRecGrid) introRecGrid.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#9ca3af">正在加载推荐...</div>`;
+    if (seriesRecGrid) seriesRecGrid.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#9ca3af">正在加载推荐...</div>`;
+
     try {
-      const rel = await invoke("get_related_series", { seriesId: it.seriesId });
-      const works = ((rel && rel.works) || []).concat((rel && rel.guess) || []).slice(0, 12);
-      if (!works.length) {
-        box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">暂无相关系列剧</div>`;
-        return;
+      const baseTitle = extractBaseSeriesTitle(it.title || "");
+      const rel = await invoke("get_related_series", { seriesId: it.seriesId }).catch(() => null);
+      if (state.discover.items[state.discover.currentIdx]?.seriesId !== it.seriesId) return;
+
+      // 1. 系列剧（同 IP / 多季）合并去重
+      const worksMap = new Map();
+      const putWork = (w) => {
+        if (!w || !w.seriesId) return;
+        const sid = String(w.seriesId);
+        if (!worksMap.has(sid)) {
+          worksMap.set(sid, {
+            seriesId: sid,
+            title: w.title || "",
+            cover: w.cover || "",
+            tag: w.tag || w.season || "",
+            episodeCnt: Number(w.episodeCnt || 0),
+          });
+        }
+      };
+      ((rel && rel.works) || []).forEach(putWork);
+
+      if (baseTitle.length >= 2 && (extractSeasonNum(it.title) > 0 || worksMap.size > 0)) {
+        const sr = await invoke("search_series", { query: baseTitle, offset: 0, searchId: "" }).catch(() => null);
+        if (state.discover.items[state.discover.currentIdx]?.seriesId !== it.seriesId) return;
+        for (const s of (sr && sr.items) || []) {
+          if (s.seriesId && s.title && s.title.includes(baseTitle)) {
+            putWork({ seriesId: s.seriesId, title: s.title, cover: s.cover, tag: "", episodeCnt: s.episodeCnt });
+          }
+        }
       }
-      box.innerHTML = works.map((w, i) => `
-        <article class="ep-sheet-series-card" data-sw="${i}">
-          <img class="ep-sheet-series-cover" data-cover="${esc(w.cover || "")}" alt="" />
-          <div class="ep-sheet-series-name">${esc(w.title || "")}</div>
-        </article>`).join("");
-      box.querySelectorAll(".ep-sheet-series-card").forEach((el) => {
-        el.addEventListener("click", () => {
-          const target = works[Number(el.dataset.sw)];
-          if (!target || !target.seriesId) return;
-          closeEpisodeSheet();
-          playSeriesFullscreen(target.seriesId, target.title, target.cover, 1, state.discover.returnTab || "discover");
-        });
+
+      const seasons = Array.from(worksMap.values()).filter((w) => w.seriesId !== String(it.seriesId));
+      seasons.sort((a, b) => {
+        const na = extractSeasonNum(a.tag || a.title);
+        const nb = extractSeasonNum(b.tag || b.title);
+        if (na > 0 && nb > 0 && na !== nb) return na - nb;
+        return 0;
       });
-      hydrateCovers(box);
+
+      if (!seasons.length) {
+        seasonBox.innerHTML = `<div class="ep-season-card"><div class="ep-season-info"><div class="ep-season-sub">本剧暂无其他分季，看看下面更多好剧推荐吧</div></div></div>`;
+      } else {
+        seasonBox.innerHTML = seasons.slice(0, 8).map((s, i) => {
+          const sTag = s.tag || (extractSeasonNum(s.title) > 0 ? seasonShortLabel(s, baseTitle) : "同系列");
+          const epTxt = s.episodeCnt ? ` · 全${s.episodeCnt}集` : "";
+          return `
+            <article class="ep-season-card" data-sidx="${i}">
+              <img class="ep-season-cover" data-cover="${esc(s.cover || "")}" alt="" />
+              <div class="ep-season-info">
+                <div class="ep-season-title">${esc(s.title)}</div>
+                <div class="ep-season-sub"><span class="accent">${esc(sTag)}</span>${esc(epTxt)}</div>
+              </div>
+              <button type="button" class="ep-season-act">去观看</button>
+            </article>`;
+        }).join("");
+        seasonBox.querySelectorAll(".ep-season-card").forEach((el) => {
+          el.addEventListener("click", () => {
+            const target = seasons[Number(el.dataset.sidx)];
+            if (!target) return;
+            closeEpisodeSheet();
+            playSeriesFullscreen(target.seriesId, target.title, target.cover, 1, state.discover.returnTab || "discover");
+          });
+        });
+        hydrateCovers(seasonBox);
+      }
+
+      // 2. 更多好剧推荐（优先用官方 guess，不够则用推荐流未看热门补足）
+      let recs = ((rel && rel.guess) || []).filter((g) => g && g.seriesId && String(g.seriesId) !== String(it.seriesId));
+      if (recs.length < 6) {
+        const extra = state.discover.items.filter((x) => x && x.seriesId && String(x.seriesId) !== String(it.seriesId));
+        const exist = new Set(recs.map((r) => String(r.seriesId)));
+        for (const x of extra) {
+          if (!exist.has(String(x.seriesId))) {
+            exist.add(String(x.seriesId));
+            recs.push({
+              seriesId: x.seriesId,
+              title: x.title,
+              cover: x.cover,
+              heatText: x.heatText || "",
+              tags: x.tags || [],
+              tag: (x.tags && x.tags[0]) || "",
+            });
+          }
+        }
+      }
+      renderEpRecGrid(introRecGrid, recs);
+      renderEpRecGrid(seriesRecGrid, recs);
     } catch {
-      box.innerHTML = `<div class="empty-tip" style="grid-column:1/-1;color:#8c93a0">加载失败</div>`;
+      seasonBox.innerHTML = `<div class="empty-tip" style="color:#9ca3af">加载失败</div>`;
     }
   }
 
@@ -3010,11 +3109,22 @@
       });
     }
 
-    // 同步简介 Tab 内容
-    $("ep-sheet-tags").innerHTML = (meta.tags || (it && it.tags) || [])
-      .slice(0, 6)
-      .map((t) => `<span class="ep-sheet-tag">${esc(t)}</span>`)
+    // 同步简介 Tab 内容（完整简介 + 可点击标签胶囊）
+    const tagsEl = $("ep-sheet-tags");
+    tagsEl.innerHTML = (meta.tags || (it && it.tags) || [])
+      .slice(0, 8)
+      .map((t) => `<button type="button" class="ep-sheet-tag" data-etag="${esc(t)}">${esc(t)} ›</button>`)
       .join("");
+    tagsEl.querySelectorAll(".ep-sheet-tag").forEach((b) => {
+      b.addEventListener("click", () => {
+        const kw = b.dataset.etag;
+        if (!kw) return;
+        closeEpisodeSheet();
+        switchTab("search");
+        $("search-input").value = kw;
+        doSearch(true);
+      });
+    });
     $("ep-sheet-intro-text").textContent = (meta.intro || "暂无剧情简介").trim();
 
     const chunksEl = $("ep-sheet-chunks");
