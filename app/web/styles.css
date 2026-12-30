@@ -547,14 +547,14 @@ html, body {
 
 /* 评论区侧边抽屉 */
 .comment-drawer {
-  position: absolute;
+  position: fixed;
   top: 0;
   right: 0;
-  bottom: 58px;
+  bottom: 0;
   width: 360px;
   max-width: 92vw;
-  z-index: 12;
-  background: rgba(20, 23, 30, 0.95);
+  z-index: 60;
+  background: rgba(20, 23, 30, 0.96);
   backdrop-filter: blur(16px);
   border-left: 1px solid var(--border);
   display: flex;
@@ -2439,4 +2439,502 @@ html, body {
   .rank-ep-btn {
     display: none;
   }
+}
+
+/* ==========================================================================
+   独立剧集详情页（点击剧名进入，1:1 复刻原版红果 App 详情页视觉）
+   ========================================================================== */
+.drama-detail-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #323438 0%, #26282b 24%, #1d1f22 100%);
+  color: #f3f5f8;
+}
+
+.dd-topbar {
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(8px + var(--safe-top)) 12px 8px;
+  min-height: calc(48px + var(--safe-top));
+  background: rgba(38, 40, 43, 0.72);
+  backdrop-filter: blur(14px);
+}
+
+.dd-icon-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dd-icon-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dd-sticky-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.dd-sticky-title.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dd-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 10px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dd-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.dd-cover {
+  width: 104px;
+  height: 140px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #1a1c20;
+  flex-shrink: 0;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.dd-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.dd-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #fff;
+}
+
+.dd-stats {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.dd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.dd-tag-pill {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.82);
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dd-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dd-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dd-sec-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.dd-sec-more {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.dd-intro-wrap {
+  position: relative;
+}
+
+.dd-intro {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.68;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.dd-intro.collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dd-intro-toggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #93c5fd;
+  font-size: 13px;
+  padding: 4px 0 0;
+  cursor: pointer;
+}
+
+/* 红果分评分条 */
+.dd-score-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.dd-score-left {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.09);
+  padding: 8px 12px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.dd-score-num {
+  font-size: 24px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
+}
+
+.dd-score-unit {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.dd-score-mid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dd-score-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.dd-score-cnt {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.dd-score-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.dd-score-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.dd-score-stars {
+  font-size: 16px;
+  letter-spacing: 3px;
+  color: #facc15;
+}
+
+/* 横向热评卡片 */
+.dd-reviews-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.dd-reviews-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.dd-review-card {
+  flex: 0 0 82%;
+  max-width: 340px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dd-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dd-review-user {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dd-review-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #3a3f4b;
+  flex-shrink: 0;
+}
+
+.dd-review-name {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dd-review-stars {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 1px;
+  flex-shrink: 0;
+}
+
+.dd-review-like {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.68);
+  flex-shrink: 0;
+}
+
+.dd-review-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.92);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 相关作品横向海报排 */
+.dd-related-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.dd-related-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.dd-rel-card {
+  flex: 0 0 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.dd-rel-cover-wrap {
+  position: relative;
+  width: 100px;
+  height: 134px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1a1c20;
+}
+
+.dd-rel-cover-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dd-rel-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.dd-rel-title {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.88);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 猜你喜欢 2 列大海报网格 */
+.dd-guess-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .dd-guess-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.dd-guess-card {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1a1c20;
+  cursor: pointer;
+}
+
+.dd-guess-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dd-guess-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px 10px 8px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.82));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dd-guess-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dd-guess-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* 底部悬浮双操作按钮栏 */
+.dd-footer {
+  flex-shrink: 0;
+  display: flex;
+  gap: 12px;
+  padding: 10px 16px calc(12px + var(--safe-bottom));
+  background: rgba(29, 31, 34, 0.94);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.dd-btn-fav,
+.dd-btn-play {
+  flex: 1;
+  height: 44px;
+  border-radius: 12px;
+  border: none;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dd-btn-fav {
+  background: #ffffff;
+  color: #16181d;
+}
+
+.dd-btn-fav.active {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.dd-btn-play {
+  background: #52555c;
+  color: #ffffff;
 }

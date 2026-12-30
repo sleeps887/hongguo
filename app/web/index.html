@@ -263,6 +263,93 @@
       </section>
     </main>
 
+    <!-- 独立剧集详情页（点击剧名进入，1:1 还原红果 App 详情页） -->
+    <div id="drama-detail-overlay" class="drama-detail-overlay" hidden>
+      <header class="dd-topbar">
+        <button id="dd-btn-back" class="dd-icon-btn" title="返回" aria-label="返回">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <div id="dd-sticky-title" class="dd-sticky-title"></div>
+        <button id="dd-btn-share" class="dd-icon-btn" title="分享" aria-label="分享">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+            <polyline points="16 6 12 2 8 6"></polyline>
+            <line x1="12" y1="2" x2="12" y2="15"></line>
+          </svg>
+        </button>
+      </header>
+
+      <div id="dd-scroll" class="dd-scroll">
+        <div class="dd-inner">
+          <!-- 头部封面与基础信息 -->
+          <section class="dd-hero">
+            <img id="dd-cover" class="dd-cover" alt="" />
+            <div class="dd-hero-meta">
+              <h1 id="dd-title" class="dd-title">加载中...</h1>
+              <div id="dd-stats" class="dd-stats"></div>
+              <div id="dd-tags" class="dd-tags"></div>
+            </div>
+          </section>
+
+          <!-- 剧情简介 -->
+          <section class="dd-section">
+            <h2 class="dd-sec-title">剧情简介</h2>
+            <div class="dd-intro-wrap">
+              <p id="dd-intro" class="dd-intro collapsed">加载中...</p>
+              <button id="dd-intro-toggle" class="dd-intro-toggle" hidden>展开</button>
+            </div>
+          </section>
+
+          <!-- 剧评与红果分 -->
+          <section id="dd-reviews-sec" class="dd-section" hidden>
+            <div class="dd-sec-head">
+              <h2 id="dd-reviews-title" class="dd-sec-title">剧评</h2>
+              <button id="dd-btn-all-reviews" class="dd-sec-more">全部剧评 ›</button>
+            </div>
+            <div id="dd-score-card" class="dd-score-card" hidden>
+              <div class="dd-score-left">
+                <span id="dd-score-num" class="dd-score-num">8.0</span>
+                <span class="dd-score-unit">分</span>
+              </div>
+              <div class="dd-score-mid">
+                <div class="dd-score-label">红果分</div>
+                <div id="dd-score-cnt" class="dd-score-cnt">0人评分</div>
+              </div>
+              <div class="dd-score-right">
+                <div class="dd-score-hint">观众综合评价</div>
+                <div id="dd-score-stars" class="dd-score-stars">★★★★★</div>
+              </div>
+            </div>
+            <div id="dd-reviews-rail" class="dd-reviews-rail"></div>
+          </section>
+
+          <!-- 相关作品（同 IP / 多季横向排） -->
+          <section id="dd-related-sec" class="dd-section" hidden>
+            <div class="dd-sec-head">
+              <h2 class="dd-sec-title">相关作品</h2>
+            </div>
+            <div id="dd-related-rail" class="dd-related-rail"></div>
+          </section>
+
+          <!-- 猜你喜欢（2 列大海报网格） -->
+          <section id="dd-guess-sec" class="dd-section" hidden>
+            <div class="dd-sec-head">
+              <h2 class="dd-sec-title">猜你喜欢</h2>
+            </div>
+            <div id="dd-guess-grid" class="dd-guess-grid"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 底部固定双操作按钮栏 -->
+      <footer class="dd-footer">
+        <button id="dd-btn-fav" class="dd-btn-fav">☆ 收藏</button>
+        <button id="dd-btn-play" class="dd-btn-play">▶ 继续播放</button>
+      </footer>
+    </div>
+
     <!-- 播放与详情全屏抽屉（影院播放器 + 剧集档案 + 热评卡片 + 相关作品海报墙） -->
     <div id="player-overlay" class="player-overlay" hidden>
       <div class="player-top">

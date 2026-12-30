@@ -962,7 +962,7 @@
     }
   });
 
-  function openCurrentFeedDetail() {
+  function openCurrentFeedPlayer() {
     const it = state.discover.items[state.discover.currentIdx];
     if (!it) return;
     feedVideo.pause();
@@ -970,11 +970,19 @@
     openSeries(it.seriesId, it.title, it.cover, curEpNum);
   }
 
-  $("feed-btn-episodes").addEventListener("click", openCurrentFeedDetail);
+  function openCurrentFeedDetail() {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    feedVideo.pause();
+    const curEpNum = (state.discover.currentDetail?.episodes?.[state.discover.currentEpIndex]?.vidIndex) || (state.discover.currentEpIndex + 1) || 1;
+    openDramaDetail(it.seriesId, it.title, it.cover, curEpNum);
+  }
+
+  $("feed-btn-episodes").addEventListener("click", openCurrentFeedPlayer);
   const feedTitleRow = document.querySelector(".feed-title-row");
   if (feedTitleRow) feedTitleRow.addEventListener("click", openCurrentFeedDetail);
   const mobileFullBar = $("feed-mobile-full-bar");
-  if (mobileFullBar) mobileFullBar.addEventListener("click", openCurrentFeedDetail);
+  if (mobileFullBar) mobileFullBar.addEventListener("click", openCurrentFeedPlayer);
   const mobileSearchBtn = $("feed-btn-mobile-search");
   if (mobileSearchBtn) {
     mobileSearchBtn.addEventListener("click", () => {
@@ -2375,6 +2383,315 @@
     } catch {}
   }
 
+  // ---- 独立剧集详情页（点击剧名进入，1:1 复刻原版红果详情页） ----
+  const ddState = {
+    open: false,
+    seriesId: "",
+    title: "",
+    cover: "",
+    startEp: 1,
+    totalEpisodes: 0,
+    isFav: false,
+  };
+
+  function closeDramaDetail(resumeFeed = true) {
+    ddState.open = false;
+    $("drama-detail-overlay").hidden = true;
+    if (resumeFeed && state.tab === "discover" && !state.player.open && feedVideo.src) {
+      feedVideo.play().catch(() => {});
+    }
+  }
+
+  $("dd-btn-back").addEventListener("click", () => closeDramaDetail(true));
+
+  $("dd-btn-share").addEventListener("click", async () => {
+    if (!ddState.seriesId) return;
+    const text = `《${ddState.title}》（红果短剧 ID: ${ddState.seriesId}）`;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast("已复制剧集信息，可粘贴分享");
+        return;
+      }
+    } catch {}
+    toast(text);
+  });
+
+  $("dd-scroll").addEventListener("scroll", () => {
+    const st = $("dd-scroll").scrollTop;
+    $("dd-sticky-title").classList.toggle("show", st > 90);
+  }, { passive: true });
+
+  $("dd-intro-toggle").addEventListener("click", () => {
+    const el = $("dd-intro");
+    const collapsed = el.classList.toggle("collapsed");
+    $("dd-intro-toggle").textContent = collapsed ? "展开" : "收起";
+  });
+
+  $("dd-btn-all-reviews").addEventListener("click", () => {
+    if (!ddState.seriesId) return;
+    state.comments.open = true;
+    state.comments.mode = "series";
+    state.comments.seriesId = ddState.seriesId;
+    state.comments.vid = "";
+    $("comment-tabs").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.cmode === "series"));
+    $("comment-drawer").hidden = false;
+    loadComments(true);
+  });
+
+  $("dd-btn-fav").addEventListener("click", async () => {
+    if (!ddState.seriesId) return;
+    try {
+      const added = await invoke("toggle_favorite", {
+        item: {
+          seriesId: ddState.seriesId,
+          title: ddState.title,
+          cover: ddState.cover,
+          totalEpisodes: ddState.totalEpisodes || 0,
+          addedAt: Date.now(),
+        },
+      });
+      ddState.isFav = Boolean(added);
+      if (added) state.discover.favSet.add(ddState.seriesId);
+      else state.discover.favSet.delete(ddState.seriesId);
+      refreshFeedFavBtn();
+      $("dd-btn-fav").classList.toggle("active", ddState.isFav);
+      $("dd-btn-fav").textContent = ddState.isFav ? "★ 已收藏" : "☆ 收藏";
+      invoke("sync_collect", { seriesId: ddState.seriesId, collect: ddState.isFav }).catch(() => {});
+      toast(ddState.isFav ? "已加入收藏" : "已取消收藏");
+    } catch (err) {
+      toast("收藏操作失败: " + err);
+    }
+  });
+
+  $("dd-btn-play").addEventListener("click", () => {
+    if (!ddState.seriesId) return;
+    const { seriesId, title, cover, startEp } = ddState;
+    closeDramaDetail(false);
+    openSeries(seriesId, title, cover, startEp || 1);
+  });
+
+  async function openDramaDetail(seriesId, title, cover, startEp = 1) {
+    ddState.open = true;
+    ddState.seriesId = seriesId;
+    ddState.title = title || "";
+    ddState.cover = cover || "";
+    ddState.startEp = startEp || 1;
+    ddState.totalEpisodes = 0;
+
+    $("drama-detail-overlay").hidden = false;
+    $("dd-scroll").scrollTop = 0;
+    $("dd-sticky-title").textContent = title || "";
+    $("dd-sticky-title").classList.remove("show");
+    $("dd-title").textContent = title || "加载中...";
+    $("dd-stats").textContent = "加载中...";
+    $("dd-tags").innerHTML = "";
+    $("dd-intro").textContent = "正在加载剧情简介...";
+    $("dd-intro").classList.add("collapsed");
+    $("dd-intro-toggle").hidden = true;
+    $("dd-reviews-sec").hidden = true;
+    $("dd-score-card").hidden = true;
+    $("dd-reviews-rail").innerHTML = "";
+    $("dd-related-sec").hidden = true;
+    $("dd-related-rail").innerHTML = "";
+    $("dd-guess-sec").hidden = true;
+    $("dd-guess-grid").innerHTML = "";
+    $("dd-cover").removeAttribute("src");
+
+    const initFav = state.discover.favSet.has(seriesId);
+    ddState.isFav = initFav;
+    $("dd-btn-fav").classList.toggle("active", initFav);
+    $("dd-btn-fav").textContent = initFav ? "★ 已收藏" : "☆ 收藏";
+
+    if (cover) {
+      resolveCoverUrl(cover).then((u) => {
+        if (ddState.seriesId === seriesId && u) $("dd-cover").src = u;
+      });
+    }
+
+    // 1. 拉剧集详情 + 收藏状态
+    try {
+      const [detail, favs] = await Promise.all([
+        invoke("get_series_detail", { seriesId }),
+        invoke("list_favorites").catch(() => []),
+      ]);
+      if (ddState.seriesId !== seriesId) return;
+      const isFav = (favs || []).some((f) => f.seriesId === seriesId);
+      ddState.isFav = isFav;
+      $("dd-btn-fav").classList.toggle("active", isFav);
+      $("dd-btn-fav").textContent = isFav ? "★ 已收藏" : "☆ 收藏";
+
+      const meta = (detail && detail.meta) || {};
+      const eps = (detail && detail.episodes) || [];
+      ddState.title = meta.title || title || "";
+      ddState.cover = meta.cover || cover || "";
+      ddState.totalEpisodes = eps.length || 0;
+
+      $("dd-title").textContent = ddState.title;
+      $("dd-sticky-title").textContent = ddState.title;
+      const statsParts = [];
+      if (eps.length) statsParts.push(`全${eps.length}集`);
+      if (meta.hotScore > 0) statsParts.push(`红果热度值${fmtCount(meta.hotScore, "")}`);
+      else if (detail.followedCnt > 0) statsParts.push(`${fmtCount(detail.followedCnt, "")}人收藏`);
+      $("dd-stats").textContent = statsParts.join(" · ");
+
+      const tags = (meta.tags || []).slice(0, 6);
+      $("dd-tags").innerHTML = tags.map((t) => `<button class="dd-tag-pill" data-tag="${esc(t)}">${esc(t)} ›</button>`).join("");
+      $("dd-tags").querySelectorAll(".dd-tag-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const kw = btn.dataset.tag;
+          if (!kw) return;
+          closeDramaDetail(false);
+          switchTab("search");
+          $("search-input").value = kw;
+          doSearch(true);
+        });
+      });
+
+      const introText = (meta.intro || "暂无剧情简介").trim();
+      $("dd-intro").textContent = introText;
+      if (introText.length > 52) {
+        $("dd-intro-toggle").hidden = false;
+        $("dd-intro-toggle").textContent = "展开";
+      }
+
+      if (ddState.cover) {
+        resolveCoverUrl(ddState.cover).then((u) => {
+          if (ddState.seriesId === seriesId && u) $("dd-cover").src = u;
+        });
+      }
+    } catch (err) {
+      if (ddState.seriesId === seriesId) {
+        $("dd-intro").textContent = "加载剧集信息失败: " + err;
+      }
+    }
+
+    // 2. 并行拉红果评分 + 横向热评卡片
+    invoke("get_series_reviews", { seriesId, cursor: "" })
+      .then((rev) => {
+        if (ddState.seriesId !== seriesId || !rev) return;
+        const list = (rev.items || []).slice(0, 12);
+        const total = rev.total || list.length;
+        if (!rev.score && !list.length) return;
+        $("dd-reviews-title").textContent = total ? `剧评 · ${total}` : "剧评";
+        if (rev.score) {
+          $("dd-score-num").textContent = String(rev.score);
+          $("dd-score-cnt").textContent = `${fmtCount(rev.scoreCnt, "0")}人评分`;
+          const starN = Math.max(1, Math.min(5, Math.round(Number(rev.score) / 2)));
+          $("dd-score-stars").textContent = "★".repeat(starN) + "☆".repeat(5 - starN);
+          $("dd-score-card").hidden = false;
+        }
+        const rail = $("dd-reviews-rail");
+        rail.innerHTML = list.map((c) => {
+          const starN = c.score ? Math.max(1, Math.min(5, Math.round(Number(c.score) / 2))) : 5;
+          return `
+            <article class="dd-review-card">
+              <div class="dd-review-head">
+                <div class="dd-review-user">
+                  <img class="dd-review-avatar" data-cover="${esc(c.avatar || "")}" alt="" />
+                  <span class="dd-review-name">${esc(c.userName || "观众")}</span>
+                  <span class="dd-review-stars">${"★".repeat(starN)}</span>
+                </div>
+                <span class="dd-review-like">♡ ${fmtCount(c.diggCount, "0")}</span>
+              </div>
+              <div class="dd-review-text">${esc(c.text)}</div>
+            </article>`;
+        }).join("");
+        hydrateCovers(rail);
+        $("dd-reviews-sec").hidden = false;
+      })
+      .catch(() => {});
+
+    // 3. 并行拉相关作品（横向排） + 猜你喜欢（2列大海报）
+    (async () => {
+      try {
+        const baseTitle = extractBaseSeriesTitle(ddState.title || title);
+        const rel = await invoke("get_related_series", { seriesId }).catch(() => null);
+        if (ddState.seriesId !== seriesId) return;
+
+        const worksMap = new Map();
+        const putWork = (w) => {
+          if (!w || !w.seriesId) return;
+          const sid = String(w.seriesId);
+          if (!worksMap.has(sid)) {
+            worksMap.set(sid, {
+              seriesId: sid,
+              title: w.title || "",
+              cover: w.cover || "",
+              tag: w.tag || w.season || "",
+            });
+          }
+        };
+        ((rel && rel.works) || []).forEach(putWork);
+
+        if (baseTitle.length >= 2 && (extractSeasonNum(ddState.title) > 0 || worksMap.size > 0)) {
+          const sr = await invoke("search_series", { query: baseTitle, offset: 0, searchId: "" }).catch(() => null);
+          if (ddState.seriesId !== seriesId) return;
+          for (const it of (sr && sr.items) || []) {
+            if (it.seriesId && it.title && it.title.includes(baseTitle)) {
+              putWork({ seriesId: it.seriesId, title: it.title, cover: it.cover, tag: "" });
+            }
+          }
+        }
+
+        const works = Array.from(worksMap.values());
+        works.sort((a, b) => {
+          const na = extractSeasonNum(a.tag || a.title);
+          const nb = extractSeasonNum(b.tag || b.title);
+          if (na > 0 && nb > 0 && na !== nb) return na - nb;
+          return 0;
+        });
+
+        if (works.length > 0) {
+          const relRail = $("dd-related-rail");
+          relRail.innerHTML = works.slice(0, 14).map((w, i) => {
+            const isCur = w.seriesId === seriesId;
+            const badge = isCur ? "当前" : (w.tag || (extractSeasonNum(w.title) > 0 ? seasonShortLabel(w, baseTitle) : "同IP"));
+            return `
+              <article class="dd-rel-card" data-widx="${i}">
+                <div class="dd-rel-cover-wrap">
+                  <img data-cover="${esc(w.cover)}" alt="" />
+                  ${badge ? `<span class="dd-rel-badge">${esc(badge)}</span>` : ""}
+                </div>
+                <div class="dd-rel-title">${esc(w.title)}</div>
+              </article>`;
+          }).join("");
+          relRail.querySelectorAll(".dd-rel-card").forEach((el) => {
+            el.addEventListener("click", () => {
+              const target = works[Number(el.dataset.widx)];
+              if (!target || target.seriesId === ddState.seriesId) return;
+              openDramaDetail(target.seriesId, target.title, target.cover, 1);
+            });
+          });
+          hydrateCovers(relRail);
+          $("dd-related-sec").hidden = false;
+        }
+
+        const guess = ((rel && rel.guess) || []).filter((g) => g && g.seriesId && String(g.seriesId) !== seriesId);
+        if (guess.length > 0) {
+          const guessGrid = $("dd-guess-grid");
+          guessGrid.innerHTML = guess.slice(0, 12).map((g, i) => `
+            <article class="dd-guess-card" data-gidx="${i}">
+              <img data-cover="${esc(g.cover)}" alt="" />
+              <div class="dd-guess-mask">
+                <div class="dd-guess-title">${esc(g.title)}</div>
+                ${g.tag ? `<div class="dd-guess-sub">${esc(g.tag)}</div>` : ""}
+              </div>
+            </article>`).join("");
+          guessGrid.querySelectorAll(".dd-guess-card").forEach((el) => {
+            el.addEventListener("click", () => {
+              const target = guess[Number(el.dataset.gidx)];
+              if (!target) return;
+              openDramaDetail(target.seriesId, target.title, target.cover, 1);
+            });
+          });
+          hydrateCovers(guessGrid);
+          $("dd-guess-sec").hidden = false;
+        }
+      } catch {}
+    })();
+  }
+
   async function openSeries(seriesId, title, cover, startEp) {
     state.player.open = true;
     state.player.seriesId = seriesId;
@@ -2549,6 +2866,10 @@
   // ---- 桌面端键盘快捷键 ----
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (ddState.open) {
+      if (e.key === "Escape") closeDramaDetail(true);
+      return;
+    }
     if (state.player.open) {
       if (e.code === "Space" || e.key === "k" || e.key === "K") {
         e.preventDefault();
