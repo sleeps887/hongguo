@@ -269,6 +269,24 @@
   })();
   const seenHistorySet = new Set(seenHistoryList);
 
+  // 持久化「不感兴趣」过滤库（剧集 ID + 屏蔽分类标签）
+  const dislikedTagsSet = new Set((() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem("hg:disliked-tags") || "[]");
+      return Array.isArray(arr) ? arr.map(String) : [];
+    } catch {
+      return [];
+    }
+  })());
+
+  function addDislikedTag(tag) {
+    if (!tag) return;
+    dislikedTagsSet.add(String(tag));
+    try {
+      localStorage.setItem("hg:disliked-tags", JSON.stringify(Array.from(dislikedTagsSet).slice(-50)));
+    } catch {}
+  }
+
   function markSeriesSeen(seriesId) {
     if (!seriesId || seenHistorySet.has(seriesId)) return;
     seenHistorySet.add(seriesId);
@@ -1216,14 +1234,109 @@
     toast(state.discover.quality ? `正在切换 ${state.discover.quality}P` : "已切换智能画质");
   });
 
-  $("lp-btn-dislike").addEventListener("click", () => {
+  // ---- 「为什么不喜欢该内容？」纯白反馈抽屉（多选屏蔽剧/分类/内容问题 + 真实过滤跳剧） ----
+  const dlSheetMask = $("dislike-sheet");
+  let dlOpen = false;
+  let dlCloseTimer = null;
+
+  function openDislikeSheet() {
     const it = state.discover.items[state.discover.currentIdx];
-    if (it && it.seriesId) markSeriesSeen(it.seriesId);
-    closeLongPressSheet();
+    if (!it) return;
+    clearTimeout(dlCloseTimer);
+    dlOpen = true;
+
+    const coverEl = $("dl-cover");
+    coverEl.removeAttribute("src");
+    if (it.cover) {
+      resolveCoverUrl(it.cover).then((u) => { if (u) coverEl.src = u; });
+    }
+
+    const baseTitle = extractBaseSeriesTitle(it.title || "");
+    const kindTxt = Number(it.contentType) === 1004 ? "漫剧" : "真人剧";
+    const cards = [
+      { kind: "series", k: "这部剧", v: it.title || "", val: it.seriesId, active: true },
+      { kind: "type", k: "视频类型", v: kindTxt, val: kindTxt, active: false },
+      { kind: "base", k: "同系列", v: baseTitle || it.title || "", val: baseTitle || "", active: false },
+    ];
+    (it.tags || []).slice(0, 3).forEach((t) => {
+      cards.push({ kind: "tag", k: "分类", v: t, val: t, active: false });
+    });
+
+    const grid = $("dl-reason-grid");
+    grid.innerHTML = cards.map((c, idx) => `
+      <button type="button" class="dl-chip ${c.active ? "active" : ""}" data-dkind="${c.kind}" data-dval="${esc(c.val)}" data-di="${idx}">
+        <span class="dl-chip-k">${esc(c.k)}</span>
+        <span class="dl-chip-v">${esc(c.v)}</span>
+      </button>`).join("");
+
+    grid.querySelectorAll(".dl-chip").forEach((b) => {
+      b.addEventListener("click", () => b.classList.toggle("active"));
+    });
+
+    $("dl-issue-grid").querySelectorAll(".dl-chip").forEach((b) => b.classList.remove("active"));
+
+    dlSheetMask.hidden = false;
+    requestAnimationFrame(() => dlSheetMask.classList.add("open"));
+  }
+
+  function closeDislikeSheet() {
+    if (!dlOpen) return;
+    dlOpen = false;
+    dlSheetMask.classList.remove("open");
+    clearTimeout(dlCloseTimer);
+    dlCloseTimer = setTimeout(() => {
+      if (!dlOpen) dlSheetMask.hidden = true;
+    }, 260);
+  }
+
+  $("btn-close-dislike").addEventListener("click", closeDislikeSheet);
+  dlSheetMask.addEventListener("click", (e) => {
+    if (e.target === dlSheetMask) closeDislikeSheet();
+  });
+
+  $("dl-issue-grid").addEventListener("click", (e) => {
+    const btn = e.target.closest(".dl-chip");
+    if (btn) btn.classList.toggle("active");
+  });
+
+  $("btn-submit-dislike").addEventListener("click", async () => {
+    const it = state.discover.items[state.discover.currentIdx];
+    const selectedReasons = Array.from($("dl-reason-grid").querySelectorAll(".dl-chip.active"));
+    if (it && it.seriesId) {
+      markSeriesSeen(it.seriesId);
+    }
+    for (const btn of selectedReasons) {
+      if (btn.dataset.dkind === "tag" && btn.dataset.dval) {
+        addDislikedTag(btn.dataset.dval);
+      }
+    }
+
+    // 立即从当前推荐队列与快照中剔除本剧
+    const curIdx = state.discover.currentIdx;
+    if (it && state.discover.items[curIdx]?.seriesId === it.seriesId) {
+      state.discover.items.splice(curIdx, 1);
+      saveFeedSnapshot(state.discover.channel, state.discover.items);
+    }
+
+    closeDislikeSheet();
     state.discover.seriesLock = false;
     syncSeriesLockUI();
-    toast("已减少此类推荐");
-    commitSlideStep(1);
+    toast("反馈成功，将减少此类视频推荐");
+
+    if (state.discover.items.length <= curIdx) {
+      await loadDiscover(false);
+    }
+    const nextIdx = Math.min(curIdx, Math.max(0, state.discover.items.length - 1));
+    if (state.discover.items[nextIdx]) {
+      playFeedAt(nextIdx, 0, true);
+    } else {
+      loadDiscover(true, true);
+    }
+  });
+
+  $("lp-btn-dislike").addEventListener("click", () => {
+    closeLongPressSheet();
+    openDislikeSheet();
   });
 
   function setCleanMode(flag) {
@@ -2016,8 +2129,16 @@
         };
 
         const pushRanked = (pool) => {
-          // 高质量池按热度/收藏加轻度随机扰动排序，避免每次完全相同又绝不出现 100 收藏冷门剧
-          pool.sort((a, b) => (qualityScore(b) * (0.82 + Math.random() * 0.36)) - (qualityScore(a) * (0.82 + Math.random() * 0.36)));
+          // 高质量池按热度/收藏排序；命中用户「不感兴趣」屏蔽分类的剧大幅降权
+          const scoreWithPref = (it) => {
+            let sc = qualityScore(it);
+            if (dislikedTagsSet.size > 0 && Array.isArray(it.tags)) {
+              const hit = it.tags.some((t) => dislikedTagsSet.has(String(t)));
+              if (hit) sc *= 0.08;
+            }
+            return sc * (0.82 + Math.random() * 0.36);
+          };
+          pool.sort((a, b) => scoreWithPref(b) - scoreWithPref(a));
           for (const it of pool) {
             if (!seen.has(it.seriesId)) {
               seen.add(it.seriesId);
@@ -3921,6 +4042,10 @@
   // ---- 桌面端键盘快捷键 ----
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (dlOpen) {
+      if (e.key === "Escape") closeDislikeSheet();
+      return;
+    }
     if (lpOpen) {
       if (e.key === "Escape") closeLongPressSheet();
       return;

@@ -544,6 +544,42 @@
       </div>
     </div>
 
+    <!-- 1:1 复刻原版「为什么不喜欢该内容？」纯白反馈抽屉 -->
+    <div id="dislike-sheet" class="lp-sheet-mask" hidden>
+      <div class="dl-sheet-panel" id="dl-sheet-panel">
+        <div class="dl-head">
+          <button id="btn-close-dislike" class="cmt-close-chevron" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dl-head-title">为什么不喜欢该内容？</div>
+          <span style="width:32px"></span>
+        </div>
+
+        <div class="dl-body">
+          <div class="dl-cover-wrap">
+            <img id="dl-cover" class="dl-cover" alt="" />
+          </div>
+
+          <div class="dl-sec-title">我不想看</div>
+          <div id="dl-reason-grid" class="dl-grid"></div>
+
+          <div class="dl-sec-title">内容问题</div>
+          <div id="dl-issue-grid" class="dl-grid compact">
+            <button type="button" class="dl-chip" data-issue="AI感严重">AI感严重</button>
+            <button type="button" class="dl-chip" data-issue="角色撞脸">角色撞脸</button>
+            <button type="button" class="dl-chip" data-issue="断更烂尾">断更烂尾</button>
+            <button type="button" class="dl-chip" data-issue="节奏拖沓">节奏拖沓</button>
+            <button type="button" class="dl-chip" data-issue="画面模糊">画面模糊</button>
+            <button type="button" class="dl-chip" data-issue="配音出戏">配音出戏</button>
+          </div>
+        </div>
+
+        <div class="dl-footer">
+          <button id="btn-submit-dislike" class="dl-submit-btn" type="button">提交</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 播放与详情全屏抽屉（影院播放器 + 剧集档案 + 热评卡片 + 相关作品海报墙） -->
     <div id="player-overlay" class="player-overlay" hidden>
       <div class="player-top">
