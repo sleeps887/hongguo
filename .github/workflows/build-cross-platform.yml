@@ -78,6 +78,7 @@ jobs:
         working-directory: app
         run: |
           npx tauri android init --ci
+          npx tauri icon src-tauri/icons/app-icon.png
           python3 -c '
           import pathlib
           p = pathlib.Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
@@ -161,6 +162,7 @@ jobs:
         run: |
           export PATH="/tmp/ci-bin:$PATH"
           npx tauri ios init --ci
+          npx tauri icon src-tauri/icons/app-icon.png
           PLIST=$(find src-tauri/gen/apple -maxdepth 3 -name "Info.plist" | grep -i "_iOS" | head -n 1)
           echo "Found Info.plist: $PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true

@@ -29,6 +29,9 @@ hongguo-api = { path = "../../macos/crates/hongguo-api" }
 hongguo-common = { path = "../../macos/crates/hongguo-common" }
 hongguo-signer = { path = "../../macos/crates/hongguo-signer" }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+
 [profile.release]
 opt-level = 3
 lto = "thin"
