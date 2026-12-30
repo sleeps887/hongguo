@@ -976,6 +976,14 @@
   });
   const feedTitleRow = document.querySelector(".feed-title-row");
   if (feedTitleRow) feedTitleRow.addEventListener("click", openCurrentFeedDetail);
+  const feedSubEl = $("feed-sub");
+  if (feedSubEl) {
+    feedSubEl.style.cursor = "pointer";
+    feedSubEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openEpisodeSheet();
+    });
+  }
   const mobileFullBar = $("feed-mobile-full-bar");
   if (mobileFullBar) mobileFullBar.addEventListener("click", openEpisodeSheet);
 
@@ -1122,6 +1130,7 @@
       target.closest(".feed-rail") ||
       target.closest("#feed-btn-episodes") ||
       target.closest(".feed-title-row") ||
+      target.closest("#feed-sub") ||
       target.closest("#feed-mobile-full-bar")
     );
   }
@@ -1195,6 +1204,7 @@
 
   function syncSeriesLockUI() {
     const locked = state.discover.seriesLock;
+    feedStage.classList.toggle("series-locked", locked);
     $("discover-channels").hidden = locked;
     $("feed-btn-exit-series").hidden = !locked;
     if (locked) {

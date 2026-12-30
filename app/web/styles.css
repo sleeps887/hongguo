@@ -2218,6 +2218,19 @@ html, body {
     cursor: pointer;
   }
 
+  /* 已进入单剧追剧沉浸态：隐藏底部选集通栏条，让左下信息与右侧按钮自然下沉贴近进度条 */
+  .feed-stage.series-locked .feed-mobile-full-bar {
+    display: none;
+  }
+
+  .feed-stage.series-locked .feed-info {
+    bottom: 18px;
+  }
+
+  .feed-stage.series-locked .feed-rail {
+    bottom: 30px;
+  }
+
   .full-bar-left {
     display: inline-flex;
     align-items: center;
