@@ -2375,6 +2375,16 @@
       }, 450);
       } catch (err) {
         if (token !== state.discover.playToken) return;
+        const msg = String(err || "");
+        if (msg.includes("分集列表为空")) {
+          // 未上线/预约中预告剧在推荐流中自动跳过，不卡死在报错提示上
+          markSeriesSeen(it.seriesId);
+          feedStatus.textContent = "该剧暂未上线，正在切换下一部...";
+          setTimeout(() => {
+            if (token === state.discover.playToken) stepFeed(1, true);
+          }, 350);
+          return;
+        }
         feedStatus.textContent = "播放失败: " + err;
       }
     };
@@ -4032,8 +4042,14 @@
       await playFeedEpisode(it, detail, epIdx, eps[epIdx]);
       prepareNeighborSlides();
     } catch (err) {
-      feedStatus.textContent = "加载剧集失败: " + err;
-      toast("加载剧集失败: " + err);
+      const msg = String(err || "");
+      if (msg.includes("分集列表为空")) {
+        feedStatus.textContent = "该剧暂未上线（预约中），敬请期待";
+        toast("该剧暂未上线（预约中），暂无法播放");
+      } else {
+        feedStatus.textContent = "加载剧集失败: " + err;
+        toast("加载剧集失败: " + err);
+      }
     }
   }
 
@@ -4135,7 +4151,13 @@
       }
     } catch (err) {
       if (ddState.seriesId === seriesId) {
-        $("dd-intro").textContent = "加载剧集信息失败: " + err;
+        const msg = String(err || "");
+        if (msg.includes("分集列表为空")) {
+          $("dd-stats").textContent = "预约中 · 暂未上线";
+          $("dd-intro").textContent = "该剧当前处于预约/筹备阶段，暂未发布正片剧集，敬请期待。";
+        } else {
+          $("dd-intro").textContent = "加载剧集信息失败: " + err;
+        }
       }
     }
 
@@ -4359,8 +4381,14 @@
         statusEl.textContent = "暂无可播放剧集";
       }
     } catch (err) {
-      statusEl.textContent = "加载失败: " + err;
-      toast("加载剧集详情失败: " + err);
+      const msg = String(err || "");
+      if (msg.includes("分集列表为空")) {
+        statusEl.textContent = "该剧暂未上线（预约中），暂无法播放";
+        toast("该剧暂未上线（预约中），敬请期待");
+      } else {
+        statusEl.textContent = "加载失败: " + err;
+        toast("加载剧集详情失败: " + err);
+      }
     }
   }
 
