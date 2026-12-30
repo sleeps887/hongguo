@@ -521,7 +521,7 @@
     const mainView = document.querySelector(".main-view");
     if (mainView) mainView.classList.toggle("feed-mode", tab === "discover");
     const appShell = $("app");
-    if (appShell) appShell.classList.toggle("light-nav", tab === "browse" || tab === "library");
+    if (appShell) appShell.classList.toggle("light-nav", tab !== "discover");
 
     if (prev === "discover" && tab !== "discover") {
       feedVideo.pause();
