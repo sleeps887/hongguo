@@ -89,8 +89,20 @@ fn cache_put<V>(map: &TtlMap<V>, key: String, val: V) {
 pub fn start_warmup() {
     tauri::async_runtime::spawn(async {
         let _ = crate::stream_proxy::proxy_origin().await;
-        // 仅预热设备身份与连接池，绝不在后台偷跑视频流抢占当前播放带宽
-        let _ = load_or_register_env().await;
+        if let Ok(env) = load_or_register_env().await {
+            // App 启动第一时间抢跑推荐首页并写入缓存，同时对首条做 Lazy-Drain 128KB 轻预热（不抢带宽）
+            if let Ok(page) = recommend::fetch_recommend_feed("0", "", 0, &[], &env).await {
+                if let Some(first) = page.items.first()
+                    && !first.vid.is_empty()
+                {
+                    let vid = first.vid.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = prepare_stream(&vid, None, true).await;
+                    });
+                }
+                cache_put(recommend_cache(), "0".to_string(), page);
+            }
+        }
     });
 }
 
@@ -651,7 +663,7 @@ pub async fn fetch_recommend(
     bypass_cache: bool,
     filter_ids: &[String],
 ) -> Result<FeedPage, String> {
-    let ck = (!bypass_cache && offset == 0 && session_id.is_empty() && filter_ids.is_empty())
+    let ck = (!bypass_cache && offset == 0 && session_id.is_empty())
         .then(|| tab.to_string());
     if let Some(ref k) = ck
         && let Some(hit) = cache_get(recommend_cache(), k)

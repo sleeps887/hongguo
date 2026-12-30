@@ -1644,6 +1644,29 @@
   let discoverInflight = null;
   let discoverGen = 0;
 
+  function loadFeedSnapshot(ck) {
+    try {
+      const raw = localStorage.getItem(`hg:feed-snap:${ck}`);
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      return arr.filter((it) => it && it.seriesId && !seenHistorySet.has(it.seriesId));
+    } catch {
+      return [];
+    }
+  }
+
+  function saveFeedSnapshot(ck, items) {
+    try {
+      const unseen = (items || [])
+        .filter((it) => it && it.seriesId && !seenHistorySet.has(it.seriesId))
+        .slice(0, 16);
+      if (unseen.length > 0) {
+        localStorage.setItem(`hg:feed-snap:${ck}`, JSON.stringify(unseen));
+      }
+    } catch {}
+  }
+
   async function loadDiscover(reset, forceRefresh = false) {
     if (!reset && discoverInflight) return discoverInflight;
     const ck = state.discover.channel;
@@ -1671,6 +1694,28 @@
       state.discover.loading = false;
       if (state.discover.items.length > 0) playFeedAt(0, 0, true);
       return;
+    }
+
+    // 冷启动 0ms 秒开：直接用上次缓存的未看高质量推荐快照起播，同时后台静默刷新最新推荐流
+    if (reset && !forceRefresh) {
+      const snap = loadFeedSnapshot(ck);
+      if (snap.length > 0) {
+        state.discover.items = snap;
+        state.discover.currentIdx = 0;
+        state.discover.nextOffset = 0;
+        state.discover.sessionId = "";
+        state.discover.browseFallbackOffset = 0;
+        state.discover.browseFallbackSession = "";
+        state.discover.hasMore = true;
+        state.discover.loading = false;
+        playFeedAt(0, 0, true);
+        setTimeout(() => {
+          if (gen === discoverGen && !state.discover.loading) {
+            loadDiscover(false);
+          }
+        }, 500);
+        return;
+      }
     }
 
     state.discover.loading = true;
@@ -1739,17 +1784,18 @@
           }
         };
 
-        // 1. 拉取官方推荐流（透传已刷 filterIds，过滤低热度冷门剧）
+        // 1. 拉取官方推荐流（首屏只跑 1 轮立刻起播，绝不串行死等 3 轮）
         const fallbackSeen = [];
         const lowQualPool = [];
-        for (let round = 0; round < 3; round++) {
+        const maxRounds = reset ? 1 : 2;
+        for (let round = 0; round < maxRounds; round++) {
           if (gen !== discoverGen) return;
           const useFresh = !state.discover.hasMore || (!reset && state.discover.nextOffset === 0 && !state.discover.sessionId);
           const page = await invoke("get_recommend", {
             tab: ck,
             sessionId: useFresh ? "" : state.discover.sessionId,
             offset: useFresh ? 0 : state.discover.nextOffset,
-            refresh: useFresh || forceRefresh,
+            refresh: forceRefresh || (!reset && useFresh),
             filterIds: recentFilterIds(),
           });
           if (gen !== discoverGen) return;
@@ -1778,9 +1824,14 @@
             state.discover.hasMore = false;
           }
 
-          if (reset && !startedFirstPlay && state.discover.items.length > 0) {
-            startedFirstPlay = true;
-            playFeedAt(0, 0, true);
+          if (reset && !startedFirstPlay) {
+            if (state.discover.items.length === 0 && lowQualPool.length > 0) {
+              pushRanked(lowQualPool.splice(0, 4));
+            }
+            if (state.discover.items.length > 0) {
+              startedFirstPlay = true;
+              playFeedAt(0, 0, true);
+            }
           }
 
           if (state.discover.items.length >= targetCount) break;
@@ -1789,8 +1840,8 @@
 
         if (gen !== discoverGen) return;
 
-        // 2. 高收藏 / 高热度片库精品续水（强制 hot_collect / hot_score 排序，杜绝低收藏冷门片）
-        if (state.discover.items.length < targetCount) {
+        // 2. 仅当首屏还没拿到任何剧、或非首屏续拉不足时才向片库补水（首屏已起播则不阻塞）
+        if ((!reset || !startedFirstPlay) && state.discover.items.length < targetCount) {
           let genreFilter = "";
           if (ck === "36" || ck === "39") {
             const wantName = ck === "36" ? "漫剧" : "真人";
@@ -1834,6 +1885,7 @@
           sessionId: state.discover.sessionId,
           hasMore: true,
         });
+        saveFeedSnapshot(ck, state.discover.items);
         if (reset && !startedFirstPlay && state.discover.items.length > 0) {
           playFeedAt(0, 0, true);
         } else if (reset && !startedFirstPlay) {
