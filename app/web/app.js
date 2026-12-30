@@ -590,7 +590,10 @@
   function syncFeedLabels(actualDef) {
     const qVal = state.discover.quality;
     $("feed-quality-label").textContent = qVal ? `${qVal}P` : (actualDef ? `${actualDef}P` : "智能");
-    $("feed-rate-label").textContent = state.discover.rate === 1 ? "倍速" : `${state.discover.rate}x`;
+    const rateTxt = state.discover.rate === 1 ? "倍速" : `${state.discover.rate}x`;
+    $("feed-rate-label").textContent = rateTxt;
+    const topRateLbl = $("feed-top-rate-label");
+    if (topRateLbl) topRateLbl.textContent = rateTxt;
     feedBtnDanmaku.classList.toggle("active", state.discover.danmakuEnabled);
     const mobileDm = $("feed-btn-mobile-danmaku");
     if (mobileDm) mobileDm.classList.toggle("active", state.discover.danmakuEnabled);
@@ -1651,14 +1654,39 @@
     feedStage.classList.toggle("series-locked", locked);
     $("discover-channels").hidden = locked;
     $("feed-btn-exit-series").hidden = !locked;
+    const topActions = $("feed-series-actions");
+    if (topActions) topActions.hidden = !locked;
     if (locked) {
-      const it = state.discover.items[state.discover.currentIdx];
       const eps = (state.discover.currentDetail && state.discover.currentDetail.episodes) || [];
       const ep = eps[state.discover.currentEpIndex];
       const epNum = (ep && ep.vidIndex) || (state.discover.currentEpIndex + 1);
-      const backText = state.discover.returnTab && state.discover.returnTab !== "discover" ? "返回" : "返回推荐";
-      $("feed-exit-label").textContent = it ? `${backText} · 第${epNum}集` : backText;
+      $("feed-exit-label").textContent = `第${epNum}集`;
     }
+  }
+
+  const topRateBtn = $("feed-btn-top-rate");
+  if (topRateBtn) {
+    const rateSteps = [1, 1.25, 1.5, 2, 3, 0.75];
+    topRateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const idx = rateSteps.indexOf(Number(state.discover.rate));
+      const next = rateSteps[(idx + 1) % rateSteps.length];
+      state.discover.rate = next;
+      localStorage.setItem("hg:rate", String(next));
+      $("feed-sel-rate").value = String(next);
+      feedVideo.playbackRate = next;
+      syncFeedLabels(0);
+      syncLongPressUI();
+      toast(`已切换 ${next}x 倍速`);
+    });
+  }
+
+  const topMoreBtn = $("feed-btn-top-more");
+  if (topMoreBtn) {
+    topMoreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openLongPressSheet();
+    });
   }
 
   $("feed-btn-exit-series").addEventListener("click", () => {
