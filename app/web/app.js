@@ -2589,7 +2589,7 @@
 
         if (gen !== discoverGen) return;
 
-        // 2. 仅当首屏还没拿到任何剧、或非首屏续拉不足时才向片库补水（首屏已起播则不阻塞）
+        // 2. 非首屏续拉或首屏数量不足时，向片库高热度/高收藏/最新榜多轮补水，确保永不断流
         if ((!reset || !startedFirstPlay) && state.discover.items.length < targetCount) {
           let genreFilter = "";
           if (ck === "36" || ck === "39") {
@@ -2598,8 +2598,10 @@
             const found = row0 && (row0.items || []).find((x) => x.name && x.name.includes(wantName));
             genreFilter = found ? found.id : (ck === "36" ? "comic_play" : "short_play");
           }
-          const sortMode = ((state.discover.browseFallbackOffset / 20) % 2 === 0) ? "hot_collect" : "hot_score";
-          const browseFilters = { sort: sortMode };
+          const sortModes = ["hot_collect", "hot_score", "latest", ""];
+          const sortMode = sortModes[Math.floor((state.discover.browseFallbackOffset || 0) / 20) % sortModes.length];
+          const browseFilters = {};
+          if (sortMode) browseFilters.sort = sortMode;
           if (genreFilter) browseFilters.genre = genreFilter;
           const dto = await invoke("get_browse", {
             needPanel: false,
@@ -2610,20 +2612,34 @@
           if (gen !== discoverGen) return;
           const bp = (dto && dto.page) || {};
           const browseGood = [];
+          const browseSeenFallback = [];
           for (const it of bp.items || []) {
-            if (!matchChannel(it) || seen.has(it.seriesId) || seenHistorySet.has(it.seriesId)) continue;
+            if (!matchChannel(it) || seen.has(it.seriesId)) continue;
+            if (seenHistorySet.has(it.seriesId)) {
+              browseSeenFallback.push(it);
+              continue;
+            }
             browseGood.push(it);
           }
           pushRanked(browseGood);
-          state.discover.browseFallbackOffset = bp.nextOffset || (state.discover.browseFallbackOffset + 20);
-          state.discover.browseFallbackSession = bp.sessionId || state.discover.browseFallbackSession;
+          if (state.discover.items.length <= beforeLen && browseSeenFallback.length > 0) {
+            pushRanked(browseSeenFallback);
+          }
+          if (bp.hasMore && bp.nextOffset > state.discover.browseFallbackOffset) {
+            state.discover.browseFallbackOffset = bp.nextOffset;
+            state.discover.browseFallbackSession = bp.sessionId || state.discover.browseFallbackSession;
+          } else {
+            // 翻完一轮后重置 offset 继续轮换不同排序，永不枯竭
+            state.discover.browseFallbackOffset = 0;
+            state.discover.browseFallbackSession = "";
+          }
         }
 
-        // 仅当高热高收藏全被刷光时才回退到次优或已见列表兜底
-        if (state.discover.items.length === 0 && lowQualPool.length > 0) {
+        // 兜底：只要本轮续拉没有新增任何新剧（<= beforeLen），立刻释放次优池或已见池，绝不卡死在最后一条
+        if (state.discover.items.length <= beforeLen && lowQualPool.length > 0) {
           pushRanked(lowQualPool);
         }
-        if (state.discover.items.length === 0 && fallbackSeen.length > 0) {
+        if (state.discover.items.length <= beforeLen && fallbackSeen.length > 0) {
           pushRanked(fallbackSeen);
         }
 
