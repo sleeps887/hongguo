@@ -350,6 +350,21 @@
       </footer>
     </div>
 
+    <!-- 原生风格底部半屏选集抽屉（全屏大屏播放时随用随弹，不占播放画面） -->
+    <div id="episode-sheet" class="ep-sheet-mask" hidden>
+      <div class="ep-sheet-panel" id="ep-sheet-panel">
+        <div class="ep-sheet-head">
+          <div class="ep-sheet-title-wrap">
+            <div id="ep-sheet-title" class="ep-sheet-title">选集</div>
+            <div id="ep-sheet-sub" class="ep-sheet-sub"></div>
+          </div>
+          <button id="btn-close-ep-sheet" class="dd-icon-btn" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div id="ep-sheet-chunks" class="ep-sheet-chunks"></div>
+        <div id="ep-sheet-grid" class="ep-sheet-grid"></div>
+      </div>
+    </div>
+
     <!-- 播放与详情全屏抽屉（影院播放器 + 剧集档案 + 热评卡片 + 相关作品海报墙） -->
     <div id="player-overlay" class="player-overlay" hidden>
       <div class="player-top">

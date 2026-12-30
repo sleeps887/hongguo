@@ -962,14 +962,6 @@
     }
   });
 
-  function openCurrentFeedPlayer() {
-    const it = state.discover.items[state.discover.currentIdx];
-    if (!it) return;
-    feedVideo.pause();
-    const curEpNum = (state.discover.currentDetail?.episodes?.[state.discover.currentEpIndex]?.vidIndex) || (state.discover.currentEpIndex + 1) || 1;
-    openSeries(it.seriesId, it.title, it.cover, curEpNum);
-  }
-
   function openCurrentFeedDetail() {
     const it = state.discover.items[state.discover.currentIdx];
     if (!it) return;
@@ -978,11 +970,22 @@
     openDramaDetail(it.seriesId, it.title, it.cover, curEpNum);
   }
 
-  $("feed-btn-episodes").addEventListener("click", openCurrentFeedPlayer);
+  $("feed-btn-episodes").addEventListener("click", () => {
+    if (window.innerWidth < 768) openEpisodeSheet();
+    else openCurrentFeedPlayer();
+  });
   const feedTitleRow = document.querySelector(".feed-title-row");
   if (feedTitleRow) feedTitleRow.addEventListener("click", openCurrentFeedDetail);
   const mobileFullBar = $("feed-mobile-full-bar");
-  if (mobileFullBar) mobileFullBar.addEventListener("click", openCurrentFeedPlayer);
+  if (mobileFullBar) mobileFullBar.addEventListener("click", openEpisodeSheet);
+
+  function openCurrentFeedPlayer() {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    feedVideo.pause();
+    const curEpNum = (state.discover.currentDetail?.episodes?.[state.discover.currentEpIndex]?.vidIndex) || (state.discover.currentEpIndex + 1) || 1;
+    openSeries(it.seriesId, it.title, it.cover, curEpNum);
+  }
   const mobileSearchBtn = $("feed-btn-mobile-search");
   if (mobileSearchBtn) {
     mobileSearchBtn.addEventListener("click", () => {
@@ -1199,14 +1202,21 @@
       const eps = (state.discover.currentDetail && state.discover.currentDetail.episodes) || [];
       const ep = eps[state.discover.currentEpIndex];
       const epNum = (ep && ep.vidIndex) || (state.discover.currentEpIndex + 1);
-      $("feed-exit-label").textContent = it ? `返回推荐 · 第${epNum}集` : "返回推荐";
+      const backText = state.discover.returnTab && state.discover.returnTab !== "discover" ? "返回" : "返回推荐";
+      $("feed-exit-label").textContent = it ? `${backText} · 第${epNum}集` : backText;
     }
   }
 
   $("feed-btn-exit-series").addEventListener("click", () => {
+    const backTab = state.discover.returnTab;
     state.discover.seriesLock = false;
+    state.discover.returnTab = "";
     syncSeriesLockUI();
-    toast("已退出单剧追剧，上下滑可刷其他推荐剧");
+    if (backTab && backTab !== "discover") {
+      switchTab(backTab);
+    } else {
+      toast("已退出单剧追剧，上下滑可刷其他推荐剧");
+    }
   });
 
   $("discover-channels").addEventListener("click", (e) => {
@@ -1314,6 +1324,10 @@
     const totalCnt = eps.length || it.episodeCnt || 0;
     const epInfo = totalCnt ? `第${epNum}集 / 全${totalCnt}集` : `第${epNum}集`;
     $("feed-sub").textContent = [epInfo, it.heatText || ""].filter(Boolean).join(" · ");
+    const fullBarText = $("feed-mobile-full-text");
+    if (fullBarText) {
+      fullBarText.textContent = totalCnt ? `选集 · 第${epNum}集 / 全${totalCnt}集` : `选集 · 第${epNum}集`;
+    }
     state.discover.stats = {
       digg: ep.diggCount || 0,
       comment: ep.commentCount || 0,
@@ -2464,11 +2478,195 @@
     }
   });
 
+  // ---- 底部半屏选集抽屉 + 全屏大屏追剧播放（对标手机原版红果 App） ----
+  const epSheetState = {
+    open: false,
+    chunkIdx: 0,
+  };
+
+  function closeEpisodeSheet() {
+    epSheetState.open = false;
+    $("episode-sheet").hidden = true;
+  }
+
+  $("btn-close-ep-sheet").addEventListener("click", closeEpisodeSheet);
+  $("episode-sheet").addEventListener("click", (e) => {
+    if (e.target === $("episode-sheet")) closeEpisodeSheet();
+  });
+
+  function renderEpisodeSheet() {
+    const it = state.discover.items[state.discover.currentIdx];
+    const detail = state.discover.currentDetail;
+    const eps = (detail && detail.episodes) || [];
+    $("ep-sheet-title").textContent = (it && it.title) || "选集";
+    $("ep-sheet-sub").textContent = eps.length ? `共 ${eps.length} 集 · 上下滑可直接切集` : "正在加载选集...";
+
+    const chunksEl = $("ep-sheet-chunks");
+    const gridEl = $("ep-sheet-grid");
+    if (!eps.length) {
+      chunksEl.innerHTML = "";
+      gridEl.innerHTML = `<div class="empty-tip" style="grid-column:1/-1">正在获取剧集目录...</div>`;
+      return;
+    }
+
+    const total = eps.length;
+    const chunkCount = Math.ceil(total / 50);
+    if (epSheetState.chunkIdx >= chunkCount) epSheetState.chunkIdx = 0;
+
+    chunksEl.innerHTML = Array.from({ length: chunkCount }, (_, i) => {
+      const a = i * 50 + 1;
+      const b = Math.min(total, (i + 1) * 50);
+      return `<button class="chip ${i === epSheetState.chunkIdx ? "active" : ""}" data-sc="${i}">${a}-${b}</button>`;
+    }).join("");
+    chunksEl.querySelectorAll(".chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        epSheetState.chunkIdx = Number(b.dataset.sc);
+        renderEpisodeSheet();
+      });
+    });
+
+    const start = epSheetState.chunkIdx * 50;
+    const end = Math.min(total, start + 50);
+    gridEl.innerHTML = eps.slice(start, end).map((ep, i) => {
+      const realIdx = start + i;
+      const label = ep.vidIndex || realIdx + 1;
+      return `<button class="ep-sheet-btn ${realIdx === state.discover.currentEpIndex ? "active" : ""}" data-si="${realIdx}">${label}</button>`;
+    }).join("");
+    gridEl.querySelectorAll(".ep-sheet-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const targetIdx = Number(b.dataset.si);
+        closeEpisodeSheet();
+        if (!it || !detail || !eps[targetIdx]) return;
+        state.discover.seriesLock = true;
+        await playFeedEpisode(it, detail, targetIdx, eps[targetIdx]);
+        prepareNeighborSlides();
+      });
+    });
+  }
+
+  async function openEpisodeSheet() {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    epSheetState.open = true;
+    epSheetState.chunkIdx = Math.floor((state.discover.currentEpIndex || 0) / 50);
+    $("episode-sheet").hidden = false;
+    renderEpisodeSheet();
+
+    if (!state.discover.currentDetail || state.discover.currentDetail.meta?.seriesId !== it.seriesId) {
+      try {
+        const detail = await invoke("get_series_detail", { seriesId: it.seriesId });
+        if (state.discover.items[state.discover.currentIdx]?.seriesId === it.seriesId && detail) {
+          state.discover.currentDetail = detail;
+          if (epSheetState.open) renderEpisodeSheet();
+        }
+      } catch {}
+    }
+  }
+
+  async function playSeriesFullscreen(seriesId, title, cover, startEp = 1, returnTab = "") {
+    const curIt = state.discover.items[state.discover.currentIdx];
+    const curEpNum = (state.discover.currentDetail?.episodes?.[state.discover.currentEpIndex]?.vidIndex) || (state.discover.currentEpIndex + 1) || 1;
+
+    // 情况 1：继续播放的就是当前推荐大屏里的同一部剧且同一集 -> 直接回去全屏续播，零中断！
+    if (curIt && String(curIt.seriesId) === String(seriesId) && (!startEp || Number(startEp) === Number(curEpNum))) {
+      if (state.tab !== "discover") switchTab("discover");
+      state.discover.seriesLock = true;
+      syncSeriesLockUI();
+      if (feedVideo.src) {
+        feedVideo.play().catch(() => {});
+      }
+      return;
+    }
+
+    // 情况 2：切换到新剧或指定集数 -> 直接进入全屏大屏单剧追剧模式
+    const prevTab = returnTab || (state.tab !== "discover" ? state.tab : "");
+    state.discover.returnTab = prevTab;
+    if (state.tab !== "discover") {
+      switchTab("discover");
+    }
+
+    const newItem = {
+      seriesId: String(seriesId),
+      title: title || "加载中...",
+      cover: cover || "",
+      episodeCnt: 0,
+      tags: [],
+      heatText: "",
+      vid: "",
+      contentType: 0,
+    };
+
+    if (!state.discover.items.length) {
+      state.discover.items = [newItem];
+      state.discover.currentIdx = 0;
+    } else {
+      const existIdx = state.discover.items.findIndex((x) => String(x.seriesId) === String(seriesId));
+      if (existIdx >= 0) {
+        state.discover.currentIdx = existIdx;
+      } else {
+        state.discover.items.splice(state.discover.currentIdx + 1, 0, newItem);
+        state.discover.currentIdx = state.discover.currentIdx + 1;
+      }
+    }
+
+    const it = state.discover.items[state.discover.currentIdx];
+    state.discover.seriesLock = true;
+    state.discover.currentDetail = null;
+    state.discover.currentEpIndex = Math.max(0, (startEp || 1) - 1);
+    syncSeriesLockUI();
+
+    $("feed-title").textContent = it.title || title || "未命名短剧";
+    $("feed-badge").hidden = true;
+    $("feed-sub").textContent = "正在加载剧集...";
+    $("feed-tags").textContent = "";
+    feedStatus.textContent = "正在进入全屏播放...";
+    feedStatus.hidden = false;
+
+    if (it.cover || cover) {
+      resolveCoverUrl(it.cover || cover).then((u) => {
+        if (u && state.discover.items[state.discover.currentIdx]?.seriesId === it.seriesId) {
+          feedBg.style.backgroundImage = `url("${u}")`;
+          if (!feedVideo.src || feedVideo.readyState < 2) {
+            feedPoster.src = u;
+            feedPoster.hidden = false;
+          }
+        }
+      });
+    }
+
+    try {
+      const detail = await invoke("get_series_detail", { seriesId: it.seriesId });
+      if (state.discover.items[state.discover.currentIdx]?.seriesId !== it.seriesId) return;
+      state.discover.currentDetail = detail;
+      const meta = (detail && detail.meta) || {};
+      const eps = (detail && detail.episodes) || [];
+      it.title = meta.title || it.title;
+      it.cover = meta.cover || it.cover;
+      it.episodeCnt = eps.length || it.episodeCnt;
+      it.tags = meta.tags || it.tags || [];
+      $("feed-title").textContent = it.title;
+      $("feed-tags").textContent = (it.tags || []).slice(0, 4).map((t) => `#${t}`).join("  ");
+      $("feed-btn-episodes").textContent = it.episodeCnt ? `选集 (${it.episodeCnt}) ›` : "选集 ›";
+
+      if (!eps.length) {
+        feedStatus.textContent = "暂无可播放剧集";
+        return;
+      }
+      let epIdx = Math.max(0, (startEp || 1) - 1);
+      if (epIdx >= eps.length) epIdx = 0;
+      await playFeedEpisode(it, detail, epIdx, eps[epIdx]);
+      prepareNeighborSlides();
+    } catch (err) {
+      feedStatus.textContent = "加载剧集失败: " + err;
+      toast("加载剧集失败: " + err);
+    }
+  }
+
   $("dd-btn-play").addEventListener("click", () => {
     if (!ddState.seriesId) return;
     const { seriesId, title, cover, startEp } = ddState;
     closeDramaDetail(false);
-    openSeries(seriesId, title, cover, startEp || 1);
+    playSeriesFullscreen(seriesId, title, cover, startEp || 1, state.tab);
   });
 
   async function openDramaDetail(seriesId, title, cover, startEp = 1) {
@@ -2693,6 +2891,11 @@
   }
 
   async function openSeries(seriesId, title, cover, startEp) {
+    // 手机端统一走原版红果全屏大屏播放 + 底部弹出选集抽屉，不再打开上下分栏播放页
+    if (window.innerWidth < 768) {
+      playSeriesFullscreen(seriesId, title, cover, startEp || 1, state.tab);
+      return;
+    }
     state.player.open = true;
     state.player.seriesId = seriesId;
     state.player.title = title || "";
@@ -2866,6 +3069,10 @@
   // ---- 桌面端键盘快捷键 ----
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (epSheetState.open) {
+      if (e.key === "Escape") closeEpisodeSheet();
+      return;
+    }
     if (ddState.open) {
       if (e.key === "Escape") closeDramaDetail(true);
       return;

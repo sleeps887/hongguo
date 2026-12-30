@@ -2938,3 +2938,116 @@ html, body {
   background: #52555c;
   color: #ffffff;
 }
+
+/* ==========================================================================
+   底部半屏弹出选集抽屉（对标手机原版红果全屏大屏选集体验）
+   ========================================================================== */
+.ep-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  background: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.ep-sheet-panel {
+  width: 100%;
+  max-width: 680px;
+  max-height: 66vh;
+  background: #1a1d24;
+  border-radius: 18px 18px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(12px + var(--safe-bottom));
+  overflow: hidden;
+}
+
+.ep-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 14px 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.ep-sheet-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.ep-sheet-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-sheet-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.ep-sheet-chunks {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 10px 16px 6px;
+  flex-shrink: 0;
+}
+
+.ep-sheet-chunks::-webkit-scrollbar {
+  display: none;
+}
+
+.ep-sheet-chunks .chip {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+}
+
+.ep-sheet-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 16px 12px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+@media (min-width: 768px) {
+  .ep-sheet-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+.ep-sheet-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  height: 40px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ep-sheet-btn.active {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: #ef4444;
+  color: #ff6b6b;
+  font-weight: 700;
+}
