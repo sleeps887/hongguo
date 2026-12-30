@@ -55,6 +55,45 @@ async fn qr_login_start() -> Result<QrStartDto, String> {
 }
 
 #[tauri::command]
+fn trigger_haptic(style: Option<String>) {
+    #[cfg(target_os = "ios")]
+    unsafe {
+        use objc2::runtime::AnyObject;
+        let kind = style.as_deref().unwrap_or("light");
+        if kind == "selection" {
+            let cls = objc2::class!(UISelectionFeedbackGenerator);
+            let fb: *mut AnyObject = objc2::msg_send![cls, new];
+            if !fb.is_null() {
+                let _: () = objc2::msg_send![fb, prepare];
+                let _: () = objc2::msg_send![fb, selectionChanged];
+                let _: () = objc2::msg_send![fb, release];
+            }
+        } else {
+            // UIImpactFeedbackStyle: Light=0, Medium=1, Heavy=2, Soft=3, Rigid=4
+            let code: isize = match kind {
+                "medium" => 1,
+                "heavy" => 2,
+                "soft" => 3,
+                "rigid" => 4,
+                _ => 0,
+            };
+            let cls = objc2::class!(UIImpactFeedbackGenerator);
+            let alloc: *mut AnyObject = objc2::msg_send![cls, alloc];
+            let fb: *mut AnyObject = objc2::msg_send![alloc, initWithStyle: code];
+            if !fb.is_null() {
+                let _: () = objc2::msg_send![fb, prepare];
+                let _: () = objc2::msg_send![fb, impactOccurred];
+                let _: () = objc2::msg_send![fb, release];
+            }
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = style;
+    }
+}
+
+#[tauri::command]
 async fn open_external_url(url: String) -> Result<bool, String> {
     let target = url.trim().to_string();
     if target.is_empty() {
@@ -301,6 +340,7 @@ pub fn run() {
             logout_account,
             qr_login_start,
             qr_login_poll,
+            trigger_haptic,
             open_external_url,
             sms_send_code,
             sms_login,

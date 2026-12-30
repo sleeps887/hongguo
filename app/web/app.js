@@ -571,9 +571,47 @@
     }
   });
 
-  // ---- 导航切换 ----
+  // 原生手机触感震动（iOS Taptic Engine / Android Vibrate）
+  function haptic(style = "light") {
+    try {
+      invoke("trigger_haptic", { style }).catch(() => {});
+    } catch {}
+    try {
+      if (navigator && typeof navigator.vibrate === "function") {
+        navigator.vibrate(style === "medium" ? 16 : 8);
+      }
+    } catch {}
+  }
+
+  function popRailBtn(el) {
+    if (!el) return;
+    el.classList.remove("popping");
+    void el.offsetWidth;
+    el.classList.add("popping");
+  }
+
+  function spawnDoubleTapHeart(x, y) {
+    const el = document.createElement("div");
+    el.className = "double-tap-heart";
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    const rot = (Math.random() * 26 - 13).toFixed(1);
+    el.style.setProperty("--rot", `${rot}deg`);
+    el.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+    document.body.appendChild(el);
+    el.addEventListener("animationend", () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 800);
+  }
+
+  // ---- 导航切换（带原版上下弹动动画 + 轻震感） ----
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    btn.addEventListener("click", () => {
+      haptic("light");
+      btn.classList.remove("bouncing");
+      void btn.offsetWidth;
+      btn.classList.add("bouncing");
+      switchTab(btn.dataset.tab);
+    });
   });
 
   function switchTab(tab) {
@@ -929,6 +967,8 @@
   }
 
   let suppressNextVideoClick = false;
+  let lastVideoTapAt = 0;
+  let singleTapTimer = null;
 
   function toggleFeedPlay() {
     if (suppressNextVideoClick) {
@@ -943,7 +983,43 @@
     }
   }
 
-  feedVideo.addEventListener("click", toggleFeedPlay);
+  function handleFeedVideoTap(e) {
+    if (suppressNextVideoClick) {
+      suppressNextVideoClick = false;
+      return;
+    }
+    const now = performance.now();
+    if (now - lastVideoTapAt < 260) {
+      // 双击屏幕红心点赞 + 中等震感
+      lastVideoTapAt = 0;
+      clearTimeout(singleTapTimer);
+      singleTapTimer = null;
+      spawnDoubleTapHeart(e.clientX || window.innerWidth / 2, e.clientY || window.innerHeight / 2);
+      haptic("medium");
+      const it = state.discover.items[state.discover.currentIdx];
+      const vid = (it && it.vid) || state.discover.stats.vid;
+      if (vid && !state.discover.likeSet.has(vid)) {
+        state.discover.likeSet.add(vid);
+        try {
+          localStorage.setItem("hg:likes", JSON.stringify(Array.from(state.discover.likeSet).slice(-300)));
+        } catch {}
+        refreshFeedStatsUI();
+        popRailBtn($("feed-btn-like"));
+        if (it && it.seriesId) {
+          invoke("sync_like", { vid, seriesId: it.seriesId, digg: true }).catch(() => {});
+        }
+      }
+      return;
+    }
+    lastVideoTapAt = now;
+    clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => {
+      singleTapTimer = null;
+      toggleFeedPlay();
+    }, 220);
+  }
+
+  feedVideo.addEventListener("click", handleFeedVideoTap);
   feedBtnPlay.addEventListener("click", toggleFeedPlay);
   feedVideo.addEventListener("play", () => {
     feedBtnPlay.textContent = "❚❚";
@@ -1125,6 +1201,8 @@
     const it = state.discover.items[state.discover.currentIdx];
     const vid = (it && it.vid) || state.discover.stats.vid;
     if (!vid) return;
+    haptic("medium");
+    popRailBtn($("feed-btn-like"));
     let nowLiked = false;
     if (state.discover.likeSet.has(vid)) {
       state.discover.likeSet.delete(vid);
@@ -1159,6 +1237,8 @@
   $("feed-btn-fav").addEventListener("click", async () => {
     const it = state.discover.items[state.discover.currentIdx];
     if (!it) return;
+    haptic("medium");
+    popRailBtn($("feed-btn-fav"));
     try {
       const added = await invoke("toggle_favorite", {
         item: {
@@ -1482,6 +1562,7 @@
         dragActive = false;
         suppressNextVideoClick = true;
         setTimeout(() => { suppressNextVideoClick = false; }, 450);
+        haptic("medium");
         openLongPressSheet();
       }, 420);
     }, { passive: true });
@@ -1610,14 +1691,53 @@
     commitSlideStep(e.deltaY > 0 ? 1 : -1);
   }, { passive: true });
 
-  // 手机触摸跟手拖拽 + 速度惯性判定（60fps rAF）
+  // 手机触摸跟手拖拽 + 速度惯性判定（纵向切剧/切集 + 横向切频道/进出单剧连续播放）
   let dragActive = false;
   let dragStartY = 0;
   let dragStartX = 0;
   let dragStartAt = 0;
   let dragCurY = 0;
+  let dragCurX = 0;
   let dragLockedAxis = "";
   let dragRaf = 0;
+
+  const CHANNEL_ORDER = ["36", "39", "0"]; // 漫剧 -> 真人剧 -> 推荐
+
+  function switchDiscoverChannel(chId) {
+    if (state.discover.channel === chId && !state.discover.seriesLock) return;
+    haptic("selection");
+    state.discover.seriesLock = false;
+    syncSeriesLockUI();
+    state.discover.channel = chId;
+    $("discover-channels").querySelectorAll(".chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.channel === chId);
+    });
+    loadDiscover(true);
+  }
+
+  function enterSeriesContinuousMode() {
+    const it = state.discover.items[state.discover.currentIdx];
+    if (!it) return;
+    haptic("medium");
+    state.discover.seriesLock = true;
+    syncSeriesLockUI();
+    prepareNeighborSlides();
+    toast(`已进入《${it.title || "当前剧"}》连续播放 · 上下滑切集，左滑退出`);
+  }
+
+  function exitSeriesContinuousMode() {
+    haptic("light");
+    const backTab = state.discover.returnTab;
+    state.discover.seriesLock = false;
+    state.discover.returnTab = "";
+    syncSeriesLockUI();
+    prepareNeighborSlides();
+    if (backTab && backTab !== "discover") {
+      switchTab(backTab);
+    } else {
+      toast("已退出连续播放，返回推荐主界面");
+    }
+  }
 
   function isInteractiveControl(target) {
     if (!target || !target.closest) return false;
@@ -1653,6 +1773,7 @@
     dragStartX = e.touches[0].clientX;
     dragStartAt = performance.now();
     dragCurY = 0;
+    dragCurX = 0;
     dragLockedAxis = "";
     feedTrack.classList.remove("animating");
     prepareNeighborSlides();
@@ -1666,8 +1787,12 @@
       if (Math.abs(dyRaw) < 6 && Math.abs(dxRaw) < 6) return;
       dragLockedAxis = Math.abs(dyRaw) >= Math.abs(dxRaw) ? "y" : "x";
     }
-    if (dragLockedAxis !== "y") return;
     cancelFeedLongPress();
+    if (dragLockedAxis === "x") {
+      dragCurX = dxRaw;
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
     if (e.cancelable) e.preventDefault();
 
     const dir = dyRaw < 0 ? 1 : -1;
@@ -1688,11 +1813,43 @@
       cancelAnimationFrame(dragRaf);
       dragRaf = 0;
     }
+    const dt = Math.max(16, performance.now() - dragStartAt);
+
+    // 横向滑动手势处理
+    if (dragLockedAxis === "x") {
+      const vx = dragCurX / dt;
+      const triggered = Math.abs(dragCurX) > 64 || (Math.abs(vx) > 0.35 && Math.abs(dragCurX) > 32);
+      if (triggered) {
+        if (state.discover.seriesLock) {
+          // 已在单剧连续播放内：左滑（或从左边缘右滑）退出回到主界面
+          exitSeriesContinuousMode();
+        } else {
+          // 主界面：左右切换「漫剧 / 真人剧 / 推荐」，到达边界继续滑则直接进入当前剧连续播放
+          const curChIdx = Math.max(0, CHANNEL_ORDER.indexOf(state.discover.channel));
+          if (dragCurX < 0) {
+            // 手指向左滑：向右侧频道切换；已在最右侧「推荐」则进入本剧连续播放
+            if (curChIdx + 1 < CHANNEL_ORDER.length) {
+              switchDiscoverChannel(CHANNEL_ORDER[curChIdx + 1]);
+            } else {
+              enterSeriesContinuousMode();
+            }
+          } else {
+            // 手指向右滑：从左边缘/剧集区右滑若在最左侧「漫剧」则进入连续播放，否则切到左侧频道
+            if (curChIdx - 1 >= 0) {
+              switchDiscoverChannel(CHANNEL_ORDER[curChIdx - 1]);
+            } else {
+              enterSeriesContinuousMode();
+            }
+          }
+        }
+      }
+      return;
+    }
+
     if (dragLockedAxis !== "y" || Math.abs(dragCurY) < 4) {
       setTrackY(0, false);
       return;
     }
-    const dt = Math.max(16, performance.now() - dragStartAt);
     const vy = dragCurY / dt; // px/ms
     const h = feedStage.clientHeight || window.innerHeight || 720;
     const dir = dragCurY < 0 ? 1 : -1;
@@ -1752,27 +1909,54 @@
     });
   }
 
-  $("feed-btn-exit-series").addEventListener("click", () => {
-    const backTab = state.discover.returnTab;
-    state.discover.seriesLock = false;
-    state.discover.returnTab = "";
-    syncSeriesLockUI();
-    if (backTab && backTab !== "discover") {
-      switchTab(backTab);
-    } else {
-      toast("已退出单剧追剧，上下滑可刷其他推荐剧");
-    }
-  });
+  $("feed-btn-exit-series").addEventListener("click", exitSeriesContinuousMode);
 
   $("discover-channels").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");
     if (!btn) return;
-    state.discover.seriesLock = false;
-    syncSeriesLockUI();
-    state.discover.channel = btn.dataset.channel;
-    $("discover-channels").querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === btn));
-    loadDiscover(true);
+    switchDiscoverChannel(btn.dataset.channel);
   });
+
+  // 全项目左边缘右滑返回（作品详情页 + 评论抽屉下滑关闭）
+  (() => {
+    const ddEl = $("drama-detail-overlay");
+    if (ddEl) {
+      let sx = 0, sy = 0, active = false;
+      ddEl.addEventListener("touchstart", (e) => {
+        if (!ddState.open || !e.touches || e.touches.length !== 1) return;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        active = sx < 38;
+      }, { passive: true });
+      ddEl.addEventListener("touchend", (e) => {
+        if (!active || !e.changedTouches || !e.changedTouches[0]) return;
+        active = false;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = Math.abs(e.changedTouches[0].clientY - sy);
+        if (dx > 72 && dx > dy * 1.4) {
+          haptic("light");
+          closeDramaDetail(true);
+        }
+      }, { passive: true });
+    }
+    const cmtHead = document.querySelector(".comment-drawer-head");
+    if (cmtHead) {
+      let sy = 0, active = false;
+      cmtHead.addEventListener("touchstart", (e) => {
+        if (!state.comments.open || !e.touches || e.touches.length !== 1) return;
+        sy = e.touches[0].clientY;
+        active = true;
+      }, { passive: true });
+      cmtHead.addEventListener("touchend", (e) => {
+        if (!active || !e.changedTouches || !e.changedTouches[0]) return;
+        active = false;
+        if (e.changedTouches[0].clientY - sy > 55) {
+          haptic("light");
+          closeCommentDrawer();
+        }
+      }, { passive: true });
+    }
+  })();
 
   async function stepFeed(delta, immediate = false) {
     // 若已进入单剧追剧锁定态：上下滑只切本剧上一集/下一集，不跳别的剧
